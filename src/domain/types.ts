@@ -374,7 +374,6 @@ export interface AnalisiMaturazione {
 export type TipoRilievoCampo = 
   | 'vite_secca' 
   | 'ceppo_malato' 
-  | 'enologico_babo' 
   | 'trappola' 
   | 'campione_drupe_grappoli' 
   | 'punto_critico_gps' 

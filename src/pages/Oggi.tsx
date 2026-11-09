@@ -79,8 +79,6 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
         return 'Vite secca';
       case 'ceppo_malato':
         return 'Ceppo malato';
-      case 'enologico_babo':
-        return 'Rilievo °Babo';
       case 'trappola':
         return 'Trappola feromoni';
       case 'campione_drupe_grappoli':

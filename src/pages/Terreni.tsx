@@ -385,9 +385,6 @@ export const Terreni: React.FC<{
   const [rilCatture, setRilCatture] = useState<number>(0);
   const [rilTotale, setRilTotale] = useState<number>(100);
   const [rilColpiti, setRilColpiti] = useState<number>(0);
-  const [rilGradiBabo, setRilGradiBabo] = useState<number>(19.0);
-  const [rilGradiBrix, setRilGradiBrix] = useState<number>(20.5);
-  const [rilAcidita, setRilAcidita] = useState<number | undefined>(undefined);
   const [rilLat, setRilLat] = useState<number | undefined>(undefined);
   const [rilLng, setRilLng] = useState<number | undefined>(undefined);
   const [rilevandoGps, setRilevandoGps] = useState(false);
@@ -427,7 +424,7 @@ export const Terreni: React.FC<{
       Tipologia: getEtichettaTipoRilievo(r.tipo),
       Priorità: r.priorita || 'media',
       Stato: r.risolto ? 'Risolto / Gestito' : 'Da gestire',
-      'Gradi Babo': r.gradiBabo !== undefined ? r.gradiBabo : '',
+      Catture: r.catture !== undefined ? r.catture : '',
       'Gradi Brix': r.gradiBrix !== undefined ? r.gradiBrix : '',
       'Acidità (g/L)': r.aciditaTotaleGL !== undefined ? r.aciditaTotaleGL : '',
       'Catture Trappola': r.catture !== undefined ? r.catture : '',
@@ -449,8 +446,6 @@ export const Terreni: React.FC<{
         return 'Vite secca / da rimpiazzare';
       case 'ceppo_malato':
         return 'Ceppo malato (es. Mal dell\'esca)';
-      case 'enologico_babo':
-        return 'Rilievo enologico (°Babo)';
       case 'trappola':
         return 'Trappola feromoni';
       case 'campione_drupe_grappoli':
@@ -1604,7 +1599,6 @@ export const Terreni: React.FC<{
                       <option value="tutti">Tutte le tipologie</option>
                       <option value="vite_secca">Vite secca / da rimpiazzare</option>
                       <option value="ceppo_malato">Ceppo malato (es. Mal dell'esca)</option>
-                      <option value="enologico_babo">Rilievo enologico (°Babo/Brix)</option>
                       <option value="trappola">Trappole feromoni</option>
                       <option value="campione_drupe_grappoli">Controllo grappoli/drupe</option>
                       <option value="punto_critico_gps">Punto critico GPS</option>
@@ -1672,15 +1666,6 @@ export const Terreni: React.FC<{
 
                           {/* Dettagli tecnici specifici */}
                           <div className="text-xs text-stone-700 space-y-0.5">
-                            {r.tipo === 'enologico_babo' && r.gradiBabo !== undefined && (
-                              <div className="font-bold text-[#881337] flex items-center gap-1.5">
-                                <Wine className="w-3.5 h-3.5" />
-                                <span>{r.gradiBabo} °Babo</span>
-                                {r.gradiBrix && <span className="text-stone-500 font-normal">({r.gradiBrix} °Brix)</span>}
-                                {r.aciditaTotaleGL && <span className="text-stone-500 font-normal">· Acidità: {r.aciditaTotaleGL} g/L</span>}
-                              </div>
-                            )}
-
                             {r.tipo === 'trappola' && (
                               <div className="font-semibold text-stone-800">
                                 Catture rilevate: <span className="text-[#1E3F30] font-bold">{r.catture ?? 0}</span>
@@ -2607,9 +2592,6 @@ export const Terreni: React.FC<{
               {[
                 { id: 'vite_secca', label: 'Vite/Pianta secca', icon: '🍂', desc: 'Da rimpiazzare' },
                 { id: 'ceppo_malato', label: 'Ceppo malato', icon: '🌿', desc: 'Esca / Flavescenza' },
-                ...(terrenoAttivo?.colturaId === 'vigneto'
-                  ? [{ id: 'enologico_babo', label: 'Gradi Babo', icon: '🍇', desc: 'Maturazione zuccherina' }]
-                  : []),
                 { id: 'trappola', label: 'Trappola feromoni', icon: '🪤', desc: 'Conta catture' },
                 { id: 'campione_drupe_grappoli', label: 'Grappoli / Drupe', icon: '🔍', desc: 'Controllo organi' },
                 { id: 'punto_critico_gps', label: 'Punto critico GPS', icon: '📍', desc: 'Con coordinate' },
@@ -2693,60 +2675,6 @@ export const Terreni: React.FC<{
               </div>
             </div>
           </div>
-
-          {/* Campi specifici per rilievo enologico */}
-          {rilTipo === 'enologico_babo' && (
-            <div className="p-3.5 bg-rose-50/70 border border-rose-200 rounded-xl space-y-3 shadow-2xs">
-              <span className="text-xs font-bold text-[#881337] flex items-center gap-1.5">
-                <span>🍇</span>
-                <span>Parametri di maturazione zuccherina (°Babo mostimetro)</span>
-              </span>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                <div>
-                  <label className="text-[11px] font-semibold text-stone-700 block mb-1">Gradi Babo *</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    inputMode="decimal"
-                    value={rilGradiBabo || ''}
-                    onChange={(e) => {
-                      const val = parseFloat(e.target.value) || 0;
-                      setRilGradiBabo(val);
-                      setRilGradiBrix(Number(baboToBrix(val).toFixed(1)));
-                    }}
-                    className="w-full h-11 px-3 text-sm bg-white border border-stone-300 rounded-xl font-bold text-[#881337] tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-semibold text-stone-700 block mb-1">Gradi Brix (calcolato)</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    inputMode="decimal"
-                    value={rilGradiBrix || ''}
-                    onChange={(e) => setRilGradiBrix(parseFloat(e.target.value) || 0)}
-                    className="w-full h-11 px-3 text-sm bg-white border border-stone-300 rounded-xl font-bold tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-semibold text-stone-700 block mb-1">Acidità (g/L acido tartarico)</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    inputMode="decimal"
-                    placeholder="es. 6.5"
-                    value={rilAcidita ?? ''}
-                    onChange={(e) => setRilAcidita(e.target.value ? parseFloat(e.target.value) : undefined)}
-                    className="w-full h-11 px-3 text-sm bg-white border border-stone-300 rounded-xl tabular-nums"
-                  />
-                </div>
-              </div>
-              <div className="text-[11px] text-stone-600 bg-white/70 p-2 rounded-lg border border-rose-100 flex items-center justify-between">
-                <span>Alcol potenziale stimato: <strong className="text-stone-900 font-bold">{stimaAlcolDaBabo(rilGradiBabo)}% vol</strong></span>
-                <span>Zuccheri: <strong className="text-stone-900 font-bold">{(rilGradiBabo * 10).toFixed(0)} g/L</strong></span>
-              </div>
-            </div>
-          )}
 
           {/* Campi specifici per trappola */}
           {rilTipo === 'trappola' && (
