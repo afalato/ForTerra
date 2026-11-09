@@ -42,6 +42,7 @@ import { trovaVocePrezziario, calcolaValoreDaPrezziario } from '../domain/prezzi
 import { calcolaMiscelaBotte, verificaTempoDiCarenza } from '../domain/sicurezzaAgronomica';
 import { trovaTerrenoPiuVicino } from '../domain/meteoAgronomico';
 import { baboToBrix, stimaAlcolDaBabo, calcolaResaFrantoio, classificaQualitaOlio } from '../domain/raccolti';
+import { stimaCarburanteOperazione } from '../domain/carburante';
 import { SegmentedTabs } from '../components/SegmentedTabs';
 import { Badge } from '../components/Badge';
 import { useToast } from '../components/Toast';
@@ -586,6 +587,14 @@ export const Registra: React.FC<{
           }
         }
 
+        const strumObj = strumentiList.find((s) => s.id === g.strumentoId);
+        const stimaCarb = stimaCarburanteOperazione({
+          strumento: strumObj,
+          superficieHa: superficieLavorataHa > 0 ? superficieLavorataHa : undefined,
+          durataCantiere: g.durataCantiere,
+          prezzoCarburanteEuroLitro: 1.10
+        });
+
         const nuovoLavoro: Lavoro = {
           id: lavoroId,
           data: dataLavoro,
@@ -595,7 +604,7 @@ export const Registra: React.FC<{
           campagnaId: campagna ? campagna.id : '',
           squadraId: squadraSelezionataId,
           attivitaId: g.attivitaId,
-          modalita: (strumentiList.find((s) => s.id === g.strumentoId)?.categoria || 'manuale') as any,
+          modalita: (strumObj?.categoria || 'manuale') as any,
           strumentoId: g.strumentoId,
           superficieLavorataHa: superficieLavorataHa > 0 ? superficieLavorataHa : undefined,
           durataCantiere: g.durataCantiere,
@@ -603,6 +612,8 @@ export const Registra: React.FC<{
           vocePrezziarioId: g.vocePrezziario ? g.vocePrezziario.id : null,
           prezzoCalcolato: g.prezzoCalcolato,
           prezzoFinale: prezzoFinaleGruppo,
+          carburanteLitriStimati: stimaCarb.litriStimati > 0 ? stimaCarb.litriStimati : undefined,
+          carburanteCostoStimatoEuro: stimaCarb.costoStimatoEuro > 0 ? stimaCarb.costoStimatoEuro : undefined,
           isPrezzoManuale: isPrezzoManuale && gruppiLavoro.length === 1,
           dettaglioCalcolo: g.dettaglioCalcolo,
           statoPagamento: isTerzi ? 'da_saldare' : 'non_applicabile',
@@ -742,6 +753,14 @@ export const Registra: React.FC<{
         ? format(addDays(parseISO(dataTrattamento), intervalloGiorniProssimo), 'yyyy-MM-dd')
         : null;
 
+      const strumAtomizzatore = strumentiList.find((s) => s.id === 'atomizzatore');
+      const stimaCarbTrattamento = stimaCarburanteOperazione({
+        strumento: strumAtomizzatore,
+        superficieHa: supTrattamentoHa > 0 ? supTrattamentoHa : undefined,
+        durataCantiere: 0.5,
+        prezzoCarburanteEuroLitro: 1.10
+      });
+
       const nuovoTrat: Trattamento = {
         id: generaId('trat'),
         dataFatto: dataTrattamento,
@@ -762,6 +781,8 @@ export const Registra: React.FC<{
         campagnaId: campagna ? campagna.id : '',
         operatorePersonaId: operatoreTrattamentoId,
         mezzoStrumentoId: 'atomizzatore',
+        carburanteLitriStimati: stimaCarbTrattamento.litriStimati > 0 ? stimaCarbTrattamento.litriStimati : undefined,
+        carburanteCostoStimatoEuro: stimaCarbTrattamento.costoStimatoEuro > 0 ? stimaCarbTrattamento.costoStimatoEuro : undefined,
         prossimoData,
         prossimoIntervalloGiorni: intervalloGiorniProssimo > 0 ? intervalloGiorniProssimo : null,
         notificaAnticipoGiorni: 2,

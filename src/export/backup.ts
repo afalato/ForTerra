@@ -33,6 +33,7 @@ export interface BackupData {
     rilieviCampo?: any[];
     meteoCache?: any[];
     promemoria?: any[];
+    speseTerreno?: any[];
   };
 }
 
@@ -67,7 +68,8 @@ export async function esportaBackupCompleto(): Promise<void> {
       analisiMaturazione: await db.analisiMaturazione.toArray(),
       rilieviCampo: await db.rilieviCampo.toArray(),
       meteoCache: await db.meteoCache.toArray(),
-      promemoria: await db.promemoria.toArray()
+      promemoria: await db.promemoria.toArray(),
+      speseTerreno: await db.speseTerreno.toArray()
     };
   });
 
@@ -186,6 +188,9 @@ export async function ripristinaBackupCompleto(backup: any): Promise<void> {
     }
     if (Array.isArray(backup.tables.promemoria) && backup.tables.promemoria.length > 0) {
       await db.promemoria.bulkPut(backup.tables.promemoria);
+    }
+    if (Array.isArray(backup.tables.speseTerreno) && backup.tables.speseTerreno.length > 0) {
+      await db.speseTerreno.bulkPut(backup.tables.speseTerreno);
     }
   });
 }

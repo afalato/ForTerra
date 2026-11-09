@@ -34,7 +34,8 @@ import {
   Loader2,
   Sprout,
   FileText,
-  Ruler
+  Ruler,
+  Coins
 } from 'lucide-react';
 import { scaricaCsv } from '../export/csv';
 import { db } from '../db/schema';
@@ -71,10 +72,25 @@ import { useToast } from '../components/Toast';
 import { CicloVitaleTimeline } from '../components/CicloVitaleTimeline';
 import { MeteoAgronomicoCard } from '../components/MeteoAgronomicoCard';
 import { MappaCoordinatePicker } from '../components/MappaCoordinatePicker';
+import { ProgettistaImpiantoModal } from '../components/ProgettistaImpiantoModal';
 import { SegmentedTabs, TabOption } from '../components/SegmentedTabs';
 import { generaId } from '../utils/id';
+import {
+  SpesaTerreno,
+  CategoriaSpesaTerreno,
+  ProgettoImpiantoTerreno
+} from '../domain/types';
+import {
+  calcolaBilancioTerreno,
+  ripartisciSpesaSuTerreni
+} from '../domain/speseTerreno';
+import {
+  salvaSpesaTerreno,
+  salvaSpeseTerrenoBatch,
+  softDeleteSpesaTerreno
+} from '../db/queries';
 
-type SottoTabTerreno = 'meteo' | 'ciclo' | 'rilievi' | 'babo';
+type SottoTabTerreno = 'meteo' | 'ciclo' | 'rilievi' | 'babo' | 'spese_bilancio';
 
 export const Terreni: React.FC<{ 
   terrenoInizialeId?: string;
@@ -90,6 +106,10 @@ export const Terreni: React.FC<{
   const prodotti = useLiveQuery(() => db.prodotti.toArray(), []) || [];
   const rilieviList = useLiveQuery(() => db.rilieviCampo.toArray(), []) || [];
   const avversitaList = useLiveQuery(() => db.avversita.toArray(), []) || [];
+  const speseMaterialiList = useLiveQuery(() => db.speseTerreno.filter((s) => !s.deletedAt).toArray(), []) || [];
+  const lavoriList = useLiveQuery(() => db.lavori.filter((l) => !l.deletedAt).toArray(), []) || [];
+  const magazzinoList = useLiveQuery(() => db.magazzino.filter((m) => !m.deletedAt).toArray(), []) || [];
+  const raccoltiList = useLiveQuery(() => db.raccolti.filter((r) => !r.deletedAt).toArray(), []) || [];
 
   const proprietariMap = useMemo(() => new Map(proprietari.map((p) => [p.id, p])), [proprietari]);
   const varietaMap = useMemo(() => new Map(varietaList.map((v) => [v.id, v])), [varietaList]);
@@ -347,6 +367,11 @@ export const Terreni: React.FC<{
       });
     }
 
+    elenco.push({
+      id: 'spese_bilancio',
+      label: 'Spese & Bilancio',
+    });
+
     return elenco;
   }, [terrenoAttivo, rilieviDaGestireCount, analisiTerreno.length]);
 
@@ -540,6 +565,181 @@ export const Terreni: React.FC<{
     await salvaCampagna({ ...camp, fasiOsservate: osservate });
     setModalFaseAperto(false);
     mostraToast({ messaggio: 'Fase osservata aggiornata · Ciclo ricalibrato', tipo: 'success' });
+  };
+
+  // ================= PROGETTISTA NUOVO IMPIANTO (CAD POLIGONALE) =================
+  const [modalProgettistaAperto, setModalProgettistaAperto] = useState(false);
+
+  // ================= SPESE & BILANCIO TERRENO =================
+  const [modalNuovaSpesaAperto, setModalNuovaSpesaAperto] = useState(false);
+  const [spesaForm, setSpesaForm] = useState<{
+    categoria: CategoriaSpesaTerreno;
+    descrizione: string;
+    quantita: number;
+    unita: 'pz' | 'm' | 'kg' | 'L' | 'rotoli' | 'sacchi' | 'forfait';
+    costoTotaleEuro: number;
+    fornitore?: string;
+    data: string;
+    dividiSuAltriTerreni: boolean;
+    altriTerreniIds: string[];
+  }>({
+    categoria: 'palificazione_struttura',
+    descrizione: '',
+    quantita: 10,
+    unita: 'pz',
+    costoTotaleEuro: 100,
+    fornitore: '',
+    data: format(new Date(), 'yyyy-MM-dd'),
+    dividiSuAltriTerreni: false,
+    altriTerreniIds: []
+  });
+
+  const bilancioTerreno = useMemo(() => {
+    if (!terrenoAttivo) return null;
+    return calcolaBilancioTerreno(
+      terrenoAttivo.id,
+      terrenoAttivo.superficieHa,
+      lavoriList,
+      trattamenti,
+      magazzinoList,
+      speseMaterialiList,
+      raccoltiList
+    );
+  }, [terrenoAttivo, lavoriList, trattamenti, magazzinoList, speseMaterialiList, raccoltiList]);
+
+  const handleSalvaNuovaSpesa = async () => {
+    if (!terrenoAttivo || !spesaForm.descrizione || spesaForm.costoTotaleEuro <= 0) {
+      mostraToast({ messaggio: 'Inserisci descrizione e costo valido', tipo: 'warning' });
+      return;
+    }
+
+    if (spesaForm.dividiSuAltriTerreni && spesaForm.altriTerreniIds.length > 0) {
+      const terreniTarget = terreni.filter(
+        (t) => t.id === terrenoAttivo.id || spesaForm.altriTerreniIds.includes(t.id)
+      );
+      const ripartite = ripartisciSpesaSuTerreni({
+        terreniSelezionati: terreniTarget.map((t) => ({ id: t.id, superficieHa: t.superficieHa })),
+        costoTotaleComplessivoEuro: spesaForm.costoTotaleEuro,
+        quantitaTotaleComplessiva: spesaForm.quantita,
+        data: spesaForm.data,
+        categoria: spesaForm.categoria,
+        descrizione: spesaForm.descrizione,
+        unita: spesaForm.unita,
+        fornitore: spesaForm.fornitore
+      });
+      await salvaSpeseTerrenoBatch(ripartite);
+      mostraToast({ messaggio: `Spesa ripartita su ${ripartite.length} terreni`, tipo: 'success' });
+    } else {
+      const unit = spesaForm.quantita > 0 ? Number((spesaForm.costoTotaleEuro / spesaForm.quantita).toFixed(2)) : 0;
+      const nuova: SpesaTerreno = {
+        id: generaId('spesa'),
+        terrenoId: terrenoAttivo.id,
+        data: spesaForm.data,
+        categoria: spesaForm.categoria,
+        descrizione: spesaForm.descrizione,
+        quantita: spesaForm.quantita,
+        unita: spesaForm.unita,
+        costoUnitarioEuro: unit,
+        costoTotaleEuro: spesaForm.costoTotaleEuro,
+        fornitore: spesaForm.fornitore,
+        isDemo: false,
+        createdAt: new Date().toISOString(),
+        deletedAt: null
+      };
+      await salvaSpesaTerreno(nuova);
+      mostraToast({ messaggio: 'Spesa registrata sul terreno', tipo: 'success' });
+    }
+
+    setModalNuovaSpesaAperto(false);
+  };
+
+  const handleSalvaProgettoDaCad = async (progetto: ProgettoImpiantoTerreno, creaSpese: boolean) => {
+    if (!terrenoAttivo) return;
+
+    // Salva progetto e geometria nel terreno
+    await salvaTerreno({
+      ...terrenoAttivo,
+      superficieHa: progetto.superficieNettaVitataHa > 0 ? progetto.superficieNettaVitataHa : terrenoAttivo.superficieHa,
+      formaAllevamento: progetto.tipoForma === 'filare' ? 'Spalliera' : progetto.tipoForma === 'tendone' ? 'Tendone' : 'Alberello (Quinconce)',
+      progettoImpianto: progetto
+    });
+
+    if (creaSpese && progetto.costoTotaleStimatoEuro) {
+      const dataOggi = format(new Date(), 'yyyy-MM-dd');
+      const vociSpesa: SpesaTerreno[] = [
+        {
+          id: generaId('spesa_bom'),
+          terrenoId: terrenoAttivo.id,
+          data: dataOggi,
+          categoria: 'piante_vivaio',
+          descrizione: `Barbatelle certificate (${progetto.vitiTotaliConScarto} pz incl. scarto)`,
+          quantita: progetto.vitiTotaliConScarto,
+          unita: 'pz',
+          costoUnitarioEuro: 1.80,
+          costoTotaleEuro: Number((progetto.vitiTotaliConScarto * 1.80).toFixed(2)),
+          isDemo: false,
+          createdAt: new Date().toISOString(),
+          deletedAt: null
+        },
+        {
+          id: generaId('spesa_bom'),
+          terrenoId: terrenoAttivo.id,
+          data: dataOggi,
+          categoria: 'palificazione_struttura',
+          descrizione: `Pali di testata e ancoraggi (${progetto.numeroPaliTestata} pz)`,
+          quantita: progetto.numeroPaliTestata,
+          unita: 'pz',
+          costoUnitarioEuro: 16.50,
+          costoTotaleEuro: Number((progetto.numeroPaliTestata * 16.50).toFixed(2)),
+          isDemo: false,
+          createdAt: new Date().toISOString(),
+          deletedAt: null
+        },
+        {
+          id: generaId('spesa_bom'),
+          terrenoId: terrenoAttivo.id,
+          data: dataOggi,
+          categoria: 'palificazione_struttura',
+          descrizione: `Pali intermedi (${progetto.numeroPaliIntermedi} pz)`,
+          quantita: progetto.numeroPaliIntermedi,
+          unita: 'pz',
+          costoUnitarioEuro: 6.50,
+          costoTotaleEuro: Number((progetto.numeroPaliIntermedi * 6.50).toFixed(2)),
+          isDemo: false,
+          createdAt: new Date().toISOString(),
+          deletedAt: null
+        },
+        {
+          id: generaId('spesa_bom'),
+          terrenoId: terrenoAttivo.id,
+          data: dataOggi,
+          categoria: 'palificazione_struttura',
+          descrizione: `Filo zincato vigneto (${progetto.kgFiloStimati} kg)`,
+          quantita: progetto.kgFiloStimati,
+          unita: 'kg',
+          costoUnitarioEuro: 3.20,
+          costoTotaleEuro: Number((progetto.kgFiloStimati * 3.20).toFixed(2)),
+          isDemo: false,
+          createdAt: new Date().toISOString(),
+          deletedAt: null
+        },
+        {
+          id: generaId('spesa_bom'),
+          terrenoId: terrenoAttivo.id,
+          data: dataOggi,
+          categoria: 'irrigazione',
+          descrizione: `Ala gocciolante autocompensante (${progetto.metriAlaGocciolanteTotali} m)`,
+          quantita: progetto.metriAlaGocciolanteTotali,
+          unita: 'm',
+          costoUnitarioEuro: 0.40,
+          costoTotaleEuro: Number((progetto.metriAlaGocciolanteTotali * 0.40).toFixed(2)),
+          isDemo: false,
+          createdAt: new Date().toISOString(),
+          deletedAt: null
+        }
+      ];
+      await salvaSpeseTerrenoBatch(vociSpesa);
+    }
   };
 
   // Modale: Modifica / Nuovo Terreno
@@ -1078,6 +1278,15 @@ export const Terreni: React.FC<{
 
               {/* Pulsanti azioni rapidi compatti allineati in alto a destra */}
               <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setModalProgettistaAperto(true)}
+                  className="h-8 px-2.5 rounded-lg bg-[#244235] hover:bg-[#1B3328] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+                  title="Apri il CAD agronomico per calcolare e ottimizzare i filari"
+                >
+                  <Ruler className="w-3.5 h-3.5 text-emerald-300" />
+                  <span>Progetta Impianto</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => apriModificaTerreno(terrenoAttivo)}
@@ -1683,6 +1892,127 @@ export const Terreni: React.FC<{
                   </div>
                 )}
               </div>
+            </div>
+          )}
+
+          {/* CONTENUTO SOTTO-TAB: SPESE & BILANCIO TERRENO */}
+          {sottoTabAttivo === 'spese_bilancio' && bilancioTerreno && (
+            <div className="space-y-5 animate-fade-in">
+              {/* Barra Superiore: Quadro Economico Appezzamento */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="p-4 bg-white rounded-xl border border-stone-200 shadow-2xs space-y-1">
+                  <span className="text-[11px] font-bold text-stone-500 uppercase">Costi Totali Terreno</span>
+                  <div className="text-xl sm:text-2xl font-black text-rose-700 tabular-nums">
+                    € {bilancioTerreno.totaleCostiEuro.toLocaleString('it-IT', { minimumFractionDigits: 2 })}
+                  </div>
+                  <span className="text-[11px] text-stone-500">
+                    (~€ {bilancioTerreno.costoPerEttaroEuro.toLocaleString('it-IT')} / ha)
+                  </span>
+                </div>
+
+                <div className="p-4 bg-white rounded-xl border border-stone-200 shadow-2xs space-y-1">
+                  <span className="text-[11px] font-bold text-stone-500 uppercase">Ricavi Vendite & Rese</span>
+                  <div className="text-xl sm:text-2xl font-black text-emerald-700 tabular-nums">
+                    € {bilancioTerreno.totaleRicaviRaccoltiEuro.toLocaleString('it-IT', { minimumFractionDigits: 2 })}
+                  </div>
+                  <span className="text-[11px] text-stone-500">da registrazioni raccolti</span>
+                </div>
+
+                <div className="p-4 bg-white rounded-xl border border-stone-200 shadow-2xs space-y-1">
+                  <span className="text-[11px] font-bold text-stone-500 uppercase">Margine Netto Terreno</span>
+                  <div className={`text-xl sm:text-2xl font-black tabular-nums ${bilancioTerreno.margineNettoEuro >= 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
+                    {bilancioTerreno.margineNettoEuro >= 0 ? '+' : ''}€ {bilancioTerreno.margineNettoEuro.toLocaleString('it-IT', { minimumFractionDigits: 2 })}
+                  </div>
+                  <span className="text-[11px] text-stone-500">
+                    {bilancioTerreno.marginePerEttaroEuro >= 0 ? '+' : ''}€ {bilancioTerreno.marginePerEttaroEuro.toLocaleString('it-IT')} / ha
+                  </span>
+                </div>
+
+                <div className="p-4 bg-stone-50 rounded-xl border border-stone-200 shadow-2xs space-y-1">
+                  <span className="text-[11px] font-bold text-stone-500 uppercase flex items-center gap-1">
+                    <span>⛽ Carburante Stimato</span>
+                  </span>
+                  <div className="text-xl sm:text-2xl font-bold text-stone-800 tabular-nums">
+                    {bilancioTerreno.litriCarburanteStimati} L
+                  </div>
+                  <span className="text-[11px] text-stone-500">
+                    € {bilancioTerreno.costoCarburanteStimatoEuro.toLocaleString('it-IT', { minimumFractionDigits: 2 })} (gasolio UMA)
+                  </span>
+                </div>
+              </div>
+
+              {/* Ripartizione Voci di Costo & Azioni Spesa */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
+                <div>
+                  <h3 className="text-sm font-bold text-stone-900">
+                    Materiali, Struttura & Spese Registrate ({speseMaterialiList.filter((s) => s.terrenoId === terrenoAttivo.id).length})
+                  </h3>
+                  <p className="text-xs text-stone-500">
+                    Palificazione, fili, barbatelle, corde, fitosanitari da magazzino e carburante imputati a questo campo.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setModalNuovaSpesaAperto(true)}
+                  className="px-3.5 py-2 rounded-lg bg-[#244235] hover:bg-[#1B3328] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs self-start sm:self-auto"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>+ Nuova Spesa / Materiale</span>
+                </button>
+              </div>
+
+              {/* Dettaglio Spese */}
+              {speseMaterialiList.filter((s) => s.terrenoId === terrenoAttivo.id).length === 0 ? (
+                <div className="p-8 text-center bg-stone-50 rounded-xl border border-dashed border-stone-300 space-y-2">
+                  <Coins className="w-8 h-8 text-stone-400 mx-auto" />
+                  <p className="text-sm font-semibold text-stone-800">Nessuna spesa materiali registrata su questo terreno</p>
+                  <p className="text-xs text-stone-500 max-w-md mx-auto">
+                    Aggiungi le spese per pali, fili, barbatelle, concimi o importa la distinta dal Progettista Nuovo Impianto.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-stone-100 border border-stone-200 rounded-xl overflow-hidden bg-white shadow-2xs">
+                  {speseMaterialiList
+                    .filter((s) => s.terrenoId === terrenoAttivo.id)
+                    .map((s) => (
+                      <div key={s.id} className="p-3.5 hover:bg-stone-50/70 flex items-center justify-between gap-3 text-xs sm:text-sm">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-stone-900 truncate">{s.descrizione}</span>
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 text-stone-600 border border-stone-200">
+                              {s.categoria.replace('_', ' ')}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-stone-500 flex items-center gap-2">
+                            <span>{format(parseISO(s.data), 'd MMM yyyy', { locale: it })}</span>
+                            <span>•</span>
+                            <span>{s.quantita} {s.unita} {s.costoUnitarioEuro > 0 ? `(€ ${s.costoUnitarioEuro}/${s.unita})` : ''}</span>
+                            {s.fornitore && <span>• Forn: {s.fornitore}</span>}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-3 shrink-0">
+                          <div className="text-right">
+                            <span className="font-extrabold text-stone-900 text-sm sm:text-base tabular-nums">
+                              € {s.costoTotaleEuro.toLocaleString('it-IT', { minimumFractionDigits: 2 })}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await softDeleteSpesaTerreno(s.id);
+                              mostraToast({ messaggio: 'Spesa rimossa', tipo: 'success' });
+                            }}
+                            className="w-9 h-9 rounded-lg hover:bg-rose-50 text-stone-400 hover:text-rose-600 flex items-center justify-center cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -2615,6 +2945,180 @@ export const Terreni: React.FC<{
         testoConferma="Elimina"
         variante="danger"
       />
+
+      {/* MODALE: CAD PROGETTISTA NUOVO IMPIANTO */}
+      <ProgettistaImpiantoModal
+        isOpen={modalProgettistaAperto}
+        onClose={() => setModalProgettistaAperto(false)}
+        terrenoNome={terrenoAttivo?.nome}
+        latIniziale={terrenoAttivo?.lat || 40.85}
+        lngIniziale={terrenoAttivo?.lng || 14.26}
+        progettoIniziale={terrenoAttivo?.progettoImpianto}
+        onSalvaProgetto={handleSalvaProgettoDaCad}
+      />
+
+      {/* MODALE: AGGIUNGI SPESA / MATERIALE SUL TERRENO */}
+      <Modal
+        isOpen={modalNuovaSpesaAperto}
+        onClose={() => setModalNuovaSpesaAperto(false)}
+        title={`Registra Spesa o Materiale — ${terrenoAttivo?.nome || ''}`}
+        maxWidth="md"
+      >
+        <div className="space-y-4 text-xs">
+          <div>
+            <label className="font-bold text-stone-700 block mb-1">Categoria Spesa *</label>
+            <select
+              value={spesaForm.categoria}
+              onChange={(e) => setSpesaForm({ ...spesaForm, categoria: e.target.value as CategoriaSpesaTerreno })}
+              className="w-full h-10 px-3 bg-stone-50 border border-stone-300 rounded-lg font-semibold text-stone-800"
+            >
+              <option value="palificazione_struttura">Pali, Fili, Ancore & Tendifilo</option>
+              <option value="legatura_accessori">Corde, Tubetto, Ganci & Tutori</option>
+              <option value="piante_vivaio">Barbatelle / Piantine / Vivaio</option>
+              <option value="fitosanitari_concimi">Concimi, Ammendanti & Difesa extra</option>
+              <option value="irrigazione">Ala Gocciolante & Raccordi Irrigazione</option>
+              <option value="carburante_ricambi">Carburante, Ricambi & Manutenzioni</option>
+              <option value="impianto_nuovo">Impianto Nuovo (Preventivo/Lavori)</option>
+              <option value="altro">Altra spesa / Forfait</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="font-bold text-stone-700 block mb-1">Descrizione Materiale / Spesa *</label>
+            <input
+              type="text"
+              placeholder="es. 100 pali castagno 2.50m punta bruciata"
+              value={spesaForm.descrizione}
+              onChange={(e) => setSpesaForm({ ...spesaForm, descrizione: e.target.value })}
+              className="w-full h-10 px-3 bg-stone-50 border border-stone-300 rounded-lg text-stone-900 font-semibold"
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <label className="font-bold text-stone-700 block mb-1">Quantità</label>
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                value={spesaForm.quantita}
+                onChange={(e) => setSpesaForm({ ...spesaForm, quantita: parseFloat(e.target.value) || 0 })}
+                className="w-full h-10 px-3 bg-stone-50 border border-stone-300 rounded-lg font-bold"
+              />
+            </div>
+
+            <div>
+              <label className="font-bold text-stone-700 block mb-1">Unità</label>
+              <select
+                value={spesaForm.unita}
+                onChange={(e) => setSpesaForm({ ...spesaForm, unita: e.target.value as any })}
+                className="w-full h-10 px-2 bg-stone-50 border border-stone-300 rounded-lg font-semibold"
+              >
+                <option value="pz">pz (pezzi)</option>
+                <option value="m">m (metri)</option>
+                <option value="kg">kg</option>
+                <option value="rotoli">rotoli</option>
+                <option value="sacchi">sacchi</option>
+                <option value="L">litri</option>
+                <option value="forfait">forfait</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="font-bold text-stone-700 block mb-1">Costo Totale (€) *</label>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                value={spesaForm.costoTotaleEuro}
+                onChange={(e) => setSpesaForm({ ...spesaForm, costoTotaleEuro: parseFloat(e.target.value) || 0 })}
+                className="w-full h-10 px-3 bg-stone-50 border border-stone-300 rounded-lg font-bold text-stone-900 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="font-bold text-stone-700 block mb-1">Data acquisto</label>
+              <input
+                type="date"
+                value={spesaForm.data}
+                onChange={(e) => setSpesaForm({ ...spesaForm, data: e.target.value })}
+                className="w-full h-10 px-3 bg-stone-50 border border-stone-300 rounded-lg font-semibold text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="font-bold text-stone-700 block mb-1">Fornitore (facoltativo)</label>
+              <input
+                type="text"
+                placeholder="es. Consorzio Agrario"
+                value={spesaForm.fornitore || ''}
+                onChange={(e) => setSpesaForm({ ...spesaForm, fornitore: e.target.value })}
+                className="w-full h-10 px-3 bg-stone-50 border border-stone-300 rounded-lg"
+              />
+            </div>
+          </div>
+
+          {/* Opzione Riparto Multi-Terreno per Ettaro */}
+          <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 space-y-2">
+            <label className="flex items-center gap-2 cursor-pointer font-bold text-stone-800">
+              <input
+                type="checkbox"
+                checked={spesaForm.dividiSuAltriTerreni}
+                onChange={(e) => setSpesaForm({ ...spesaForm, dividiSuAltriTerreni: e.target.checked })}
+                className="w-4 h-4 rounded text-[#244235] accent-[#244235]"
+              />
+              <span>Dividi spesa su più terreni (proporzionale ad ettari)</span>
+            </label>
+
+            {spesaForm.dividiSuAltriTerreni && (
+              <div className="pt-2 border-t border-stone-200 space-y-1">
+                <span className="text-[11px] text-stone-500 block">Seleziona i terreni con cui condividere la spesa:</span>
+                <div className="grid grid-cols-2 gap-1.5 max-h-32 overflow-y-auto">
+                  {terreni
+                    .filter((t) => t.id !== terrenoAttivo?.id)
+                    .map((t) => (
+                      <label key={t.id} className="flex items-center gap-1.5 text-stone-700 text-[11px] p-1.5 bg-white rounded border border-stone-200">
+                        <input
+                          type="checkbox"
+                          checked={spesaForm.altriTerreniIds.includes(t.id)}
+                          onChange={(e) => {
+                            const cur = spesaForm.altriTerreniIds;
+                            setSpesaForm({
+                              ...spesaForm,
+                              altriTerreniIds: e.target.checked ? [...cur, t.id] : cur.filter((id) => id !== t.id)
+                            });
+                          }}
+                          className="accent-[#244235]"
+                        />
+                        <span className="truncate">{t.nome} ({t.superficieHa} ha)</span>
+                      </label>
+                    ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="pt-2 flex justify-end gap-2 border-t border-stone-200">
+            <button
+              type="button"
+              onClick={() => setModalNuovaSpesaAperto(false)}
+              className="px-4 py-2.5 rounded-lg border border-stone-300 hover:bg-stone-100 font-semibold text-stone-700 cursor-pointer"
+            >
+              Annulla
+            </button>
+            <button
+              type="button"
+              onClick={handleSalvaNuovaSpesa}
+              className="px-5 py-2.5 rounded-lg bg-[#244235] hover:bg-[#1B3328] text-white font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              <Check className="w-4 h-4" />
+              <span>Salva Spesa</span>
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

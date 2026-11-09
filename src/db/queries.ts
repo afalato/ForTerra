@@ -25,7 +25,8 @@ import {
   LottoMagazzino,
   AnalisiMaturazione,
   RilievoCampo,
-  MeteoTerrenoCache
+  MeteoTerrenoCache,
+  SpesaTerreno
 } from '../domain/types';
 
 // ======================= ANAGRAFICHE =======================
@@ -451,4 +452,27 @@ export async function setImpostazione(chiave: string, valore: any): Promise<void
     isSistema: esistente ? esistente.isSistema : false,
     modificataDallUtente: true
   });
+}
+
+// ======================= SPESE TERRENO & CENTRO DI COSTO =======================
+
+export async function getSpeseByTerreno(terrenoId: string): Promise<SpesaTerreno[]> {
+  return await db.speseTerreno
+    .where('terrenoId')
+    .equals(terrenoId)
+    .filter(s => !s.deletedAt)
+    .reverse()
+    .sortBy('data');
+}
+
+export async function salvaSpesaTerreno(spesa: SpesaTerreno): Promise<void> {
+  await db.speseTerreno.put(spesa);
+}
+
+export async function salvaSpeseTerrenoBatch(spese: SpesaTerreno[]): Promise<void> {
+  await db.speseTerreno.bulkPut(spese);
+}
+
+export async function softDeleteSpesaTerreno(id: string): Promise<void> {
+  await db.speseTerreno.update(id, { deletedAt: new Date().toISOString() });
 }

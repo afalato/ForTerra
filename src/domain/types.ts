@@ -51,6 +51,8 @@ export interface Strumento extends SeedFields {
   nome: string;
   categoria: ModalitaLavoro;
   capacitaBotteLitri?: number;
+  consumoLitriHa?: number;
+  consumoLitriGiornata?: number;
 }
 
 export interface Avversita extends SeedFields {
@@ -164,6 +166,7 @@ export interface Terreno {
   annoImpianto?: number;
   particelleCatastali?: ParticellaCatastale[];
   unitaColturali?: UnitaColturale[];
+  progettoImpianto?: ProgettoImpiantoTerreno;
   note?: string;
   isDemo: boolean;
   deletedAt: string | null;
@@ -237,6 +240,8 @@ export interface Lavoro {
   tariffaId?: string | null;
   prezzoCalcolato: number;
   prezzoFinale: number;
+  carburanteLitriStimati?: number;
+  carburanteCostoStimatoEuro?: number;
   isPrezzoManuale?: boolean;
   dettaglioCalcolo?: string;
   statoPagamento?: StatoPagamentoTerzi;
@@ -281,6 +286,8 @@ export interface Trattamento {
   campagnaId: string;
   operatorePersonaId?: string;
   mezzoStrumentoId?: string;
+  carburanteLitriStimati?: number;
+  carburanteCostoStimatoEuro?: number;
   lottoMagazzinoId?: string;
   prossimoData: string | null;
   prossimoIntervalloGiorni: number | null;
@@ -422,4 +429,113 @@ export interface SeedMeta {
   chiave: string;
   versioneCorrente: number;
   ultimoAggiornamento: string;
+}
+
+// SPESE & CENTRO DI COSTO TERRENO
+export type CategoriaSpesaTerreno =
+  | 'palificazione_struttura' // Pali, fili, ancore, tendifilo
+  | 'legatura_accessori'      // Corde, tubetto, ganci, tutori, shelter
+  | 'piante_vivaio'           // Barbatelle, piantine olivo, innesti
+  | 'fitosanitari_concimi'    // Prodotti difesa, concimi, ammendanti
+  | 'irrigazione'             // Ala gocciolante, raccordi, valvole
+  | 'carburante_ricambi'      // Gasolio, ricambi, manutenzioni
+  | 'impianto_nuovo'          // Voci generate dal CAD Nuovo Impianto
+  | 'altro';
+
+export interface SpesaTerreno {
+  id: string;
+  terrenoId: string;
+  campagnaId?: string;
+  data: string; // YYYY-MM-DD
+  categoria: CategoriaSpesaTerreno;
+  descrizione: string;
+  quantita: number;
+  unita: 'pz' | 'm' | 'kg' | 'L' | 'rotoli' | 'sacchi' | 'forfait';
+  costoUnitarioEuro: number;
+  costoTotaleEuro: number;
+  fornitore?: string;
+  note?: string;
+  isDemo: boolean;
+  createdAt: string;
+  deletedAt: string | null;
+}
+
+// PROGETTAZIONE NUOVO IMPIANTO (CAD POLIGONALE)
+export interface CoordinatePunto {
+  x: number; // metri est
+  y: number; // metri nord
+  lat?: number;
+  lng?: number;
+}
+
+export type TipoFormaImpianto = 'filare' | 'tendone' | 'quinconce';
+
+export interface OstacoloEscluso {
+  id: string;
+  nome: string;
+  tipo: 'rudere_tara' | 'strada_carraia';
+  // Per rudere/tara: poligono vertici
+  vertici?: CoordinatePunto[];
+  francoRispettoM?: number; // es. 2m
+  // Per strada: asse viario + larghezza
+  lineaGuida?: CoordinatePunto[];
+  larghezzaStradaM?: number; // es. 3.5m
+}
+
+export interface SegmentoFilareCalcolato {
+  id: string;
+  filareNumero: number;
+  subIndice?: string; // es. "A", "B" se spezzato da strada
+  p1: CoordinatePunto;
+  p2: CoordinatePunto;
+  lunghezzaM: number;
+  numeroViti: number;
+  numeroPaliIntermedi: number;
+  coordinateViti: CoordinatePunto[];
+  coordinatePaliIntermedi: CoordinatePunto[];
+}
+
+export interface ProgettoImpiantoTerreno {
+  id: string;
+  terrenoId?: string;
+  nome: string;
+  tipoForma: TipoFormaImpianto;
+  // Perimetro principale (N vertici)
+  verticiPerimetro: CoordinatePunto[];
+  // Ostacoli e strade
+  ostacoli: OstacoloEscluso[];
+  // Parametri agronomici
+  distanzaInterfilaM: number; // es. 2.40
+  distanzaFilaM: number;      // es. 0.90
+  ceppiPerPosta: number;      // 1 o 2
+  distanzaPaliIntermediM: number; // es. 5.0
+  coppieFiliContenimento: number; // es. 2 o 3
+  angoloGradi: number;        // 0-179°
+  capezzagnaTestataM: number; // es. 4.5
+  capezzagnaLateraleM: number; // es. 1.5
+  lunghezzaMinimaFilareM: number; // es. 6.0
+  // Parametri specifici tendone/quinconce
+  magliaX_M?: number;
+  magliaY_M?: number;
+  ceppiPerPaloTendone?: number;
+  // Risultati calcolati
+  superficieLordaHa: number;
+  superficieNettaVitataHa: number;
+  superficieOstacoliHa: number;
+  perimetroTotaleM: number;
+  numeroFilariTotali: number;
+  numeroVitiTotali: number;
+  numeroPaliTestata: number;
+  numeroPaliIntermedi: number;
+  numeroAncoraggi: number;
+  metriLineariFilariTotali: number;
+  metriFiloTotali: number;
+  kgFiloStimati: number;
+  metriAlaGocciolanteTotali: number;
+  scartoVitiPercentuale: number; // es. 3%
+  vitiTotaliConScarto: number;
+  filariDettaglio: SegmentoFilareCalcolato[];
+  costoTotaleStimatoEuro?: number;
+  note?: string;
+  dataCreazione: string;
 }

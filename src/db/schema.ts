@@ -26,7 +26,8 @@ import {
   RilievoCampo,
   MeteoTerrenoCache,
   Promemoria,
-  SeedMeta
+  SeedMeta,
+  SpesaTerreno
 } from '../domain/types';
 
 export class ForTerraDatabase extends Dexie {
@@ -58,6 +59,7 @@ export class ForTerraDatabase extends Dexie {
   meteoCache!: Table<MeteoTerrenoCache, string>;
   promemoria!: Table<Promemoria, string>;
   seedMeta!: Table<SeedMeta, string>;
+  speseTerreno!: Table<SpesaTerreno, string>;
 
   constructor() {
     super('ForTerraDB');
@@ -168,6 +170,39 @@ export class ForTerraDatabase extends Dexie {
           deletedAt: null,
         });
       }
+    });
+
+    // Schema v3: Aggiunta tabella speseTerreno e supporto nuovo impianto / carburante
+    this.version(3).stores({
+      colture: 'id, seedId, nome',
+      varietaColturali: 'id, seedId, colturaId, nome',
+      attivita: 'id, seedId, nome, categoria',
+      strumenti: 'id, seedId, nome, categoria',
+      avversita: 'id, seedId, nome',
+      prodotti: 'id, seedId, nome, ammessoBio, revocatoUE',
+      cicliTrattamento: 'id, seedId, nome',
+      prezziario: 'id, seedId, attivitaId, colturaId, strumentoId, validaAl, [attivitaId+colturaId+strumentoId]',
+      tariffe: 'id, seedId, attivitaId, colturaId, strumentoId',
+      impostazioni: 'chiave',
+      proprietari: 'id, nome, tipo, deletedAt',
+      terreni: 'id, proprietarioId, colturaId, nome, deletedAt',
+      campagne: 'id, terrenoId, anno, deletedAt',
+      persone: 'id, nome, deletedAt',
+      squadre: 'id, nome, deletedAt',
+      gruppi: 'id, nome',
+      gruppoPersone: 'id, gruppoId, personaId',
+      lavori: 'id, data, terrenoId, campagnaId, proprietarioId, squadraId, tipo, statoPagamento, deletedAt',
+      lavoroPersone: 'id, lavoroId, personaId',
+      trattamenti: 'id, dataFatto, terrenoId, campagnaId, stato, prossimoData, deletedAt',
+      trattamentoPersone: 'id, trattamentoId, personaId',
+      magazzino: 'id, prodottoId, deletedAt',
+      raccolti: 'id, campagnaId, terrenoId, anno, deletedAt',
+      analisiMaturazione: 'id, terrenoId, campagnaId, data',
+      rilieviCampo: 'id, terrenoId, campagnaId, data, tipo',
+      meteoCache: 'terrenoId, updatedAt',
+      promemoria: 'id, dataOra, completato',
+      seedMeta: 'chiave',
+      speseTerreno: 'id, terrenoId, campagnaId, data, categoria, deletedAt',
     });
   }
 }

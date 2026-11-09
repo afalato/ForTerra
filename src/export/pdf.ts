@@ -303,3 +303,161 @@ export function generaPdfQuadernoTrattamenti(
     }))
   });
 }
+
+// ======================= PDF PROGETTO NUOVO IMPIANTO =======================
+
+export interface ProgettoPdfDati {
+  aziendaNome: string;
+  nomeProgetto: string;
+  nomeTerreno?: string;
+  data: string;
+  tipoForma: string;
+  superficieLordaHa: number;
+  superficieNettaVitataHa: number;
+  superficieOstacoliHa: number;
+  perimetroTotaleM: number;
+  distanzaInterfilaM: number;
+  distanzaFilaM: number;
+  angoloGradi: number;
+  numeroFilariTotali: number;
+  numeroVitiTotali: number;
+  vitiTotaliConScarto: number;
+  scartoVitiPercentuale: number;
+  numeroPaliTestata: number;
+  numeroPaliIntermedi: number;
+  numeroAncoraggi: number;
+  metriLineariFilariTotali: number;
+  metriFiloTotali: number;
+  kgFiloStimati: number;
+  metriAlaGocciolanteTotali: number;
+  costoTotaleStimatoEuro?: number;
+  filariDettaglio: Array<{
+    numero: number;
+    sub?: string;
+    lunghezzaM: number;
+    numeroViti: number;
+    numeroPaliIntermedi: number;
+  }>;
+}
+
+export function generaPdfProgettoImpianto(dati: ProgettoPdfDati): void {
+  const doc = new jsPDF({ orientation: 'portrait' });
+
+  // Intestazione
+  doc.setFontSize(16);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(36, 66, 53); // #244235 verde bosco
+  doc.text(dati.aziendaNome || 'ForTerra - Gestione Agronomica', 14, 18);
+
+  doc.setFontSize(13);
+  doc.setTextColor(28, 25, 23);
+  doc.text(`Piano di Squadro & Preventivo: ${dati.nomeProgetto}`, 14, 26);
+
+  doc.setFontSize(9);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(87, 83, 78);
+  const dataStampa = new Date().toLocaleDateString('it-IT');
+  doc.text(`Data calcolo: ${dataStampa} | Appezzamento: ${dati.nomeTerreno || 'Nuovo Terreno'}`, 14, 32);
+
+  // Linea separatrice
+  doc.setDrawColor(214, 211, 209);
+  doc.line(14, 35, 196, 35);
+
+  // Quadro sinottico riepilogativo
+  autoTable(doc, {
+    startY: 38,
+    theme: 'grid',
+    head: [['Parametro Agronomico', 'Valore', 'Parametro Tecnico', 'Valore']],
+    body: [
+      [
+        'Forma di Allevamento', dati.tipoForma.toUpperCase(),
+        'Superficie Netta Vitata', `${dati.superficieNettaVitataHa} ha (${dati.superficieLordaHa} lorda)`
+      ],
+      [
+        'Sesto d\'Impianto', `${dati.distanzaInterfilaM.toFixed(2)} m x ${dati.distanzaFilaM.toFixed(2)} m`,
+        'Orientamento Filari', `${dati.angoloGradi}°`
+      ],
+      [
+        'Totale Filari / Tronconi', `${dati.numeroFilariTotali}`,
+        'Sviluppo Lineare Filari', `${dati.metriLineariFilariTotali.toLocaleString('it-IT')} m`
+      ],
+      [
+        'Barbatelle Nette', `${dati.numeroVitiTotali.toLocaleString('it-IT')} ceppi`,
+        `Fabbisogno con Scarto (+${dati.scartoVitiPercentuale}%)`, `${dati.vitiTotaliConScarto.toLocaleString('it-IT')} barbatelle`
+      ],
+      [
+        'Pali di Testata', `${dati.numeroPaliTestata} pz`,
+        'Pali Intermedi', `${dati.numeroPaliIntermedi} pz`
+      ],
+      [
+        'Ancoraggi / Eliche', `${dati.numeroAncoraggi} pz`,
+        'Filo Contenimento & Banchina', `${dati.metriFiloTotali.toLocaleString('it-IT')} m (~${dati.kgFiloStimati} kg)`
+      ],
+      [
+        'Ala Gocciolante', `${dati.metriAlaGocciolanteTotali.toLocaleString('it-IT')} m`,
+        'Costo Stimato Materiali', dati.costoTotaleStimatoEuro ? `€ ${dati.costoTotaleStimatoEuro.toLocaleString('it-IT', { minimumFractionDigits: 2 })}` : 'N.D.'
+      ]
+    ],
+    headStyles: {
+      fillColor: [36, 66, 53],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 8
+    },
+    bodyStyles: {
+      fontSize: 8,
+      textColor: [28, 25, 23]
+    },
+    styles: { cellPadding: 2 }
+  });
+
+  const finalY = (doc as any).lastAutoTable?.finalY || 100;
+
+  // Tabella Dettagliata Filare per Filare (Squadro in campo)
+  doc.setFontSize(11);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(36, 66, 53);
+  doc.text('Tabella di Picchettamento e Squadro Filare per Filare', 14, finalY + 8);
+
+  const righeFilari = dati.filariDettaglio.map((f) => [
+    `Filare #${f.numero}${f.sub ? ` (${f.sub})` : ''}`,
+    `${f.lunghezzaM.toFixed(1)} m`,
+    `${f.numeroViti} viti`,
+    `${f.numeroPaliIntermedi} pali`,
+    '2 testate + 2 ancore'
+  ]);
+
+  autoTable(doc, {
+    startY: finalY + 12,
+    theme: 'striped',
+    head: [['Identificativo Filare', 'Lunghezza Reale', 'Ceppi / Viti', 'Pali Intermedi', 'Testate & Ancoraggi']],
+    body: righeFilari,
+    headStyles: {
+      fillColor: [68, 64, 60], // stone-700
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 8
+    },
+    bodyStyles: {
+      fontSize: 8,
+      textColor: [28, 25, 23]
+    },
+    styles: { cellPadding: 2 }
+  });
+
+  // Footer di certificazione
+  const pageCount = doc.getNumberOfPages();
+  for (let i = 1; i <= pageCount; i++) {
+    doc.setPage(i);
+    doc.setFontSize(7);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(120, 113, 108);
+    doc.text(
+      `ForTerra v2.1 — Software Agronomico Locale — Pagina ${i} di ${pageCount}`,
+      14,
+      doc.internal.pageSize.height - 8
+    );
+  }
+
+  doc.save(`Progetto_Impianto_${dati.nomeProgetto.replace(/\s+/g, '_')}_${dataStampa.replace(/\//g, '-')}.pdf`);
+}
