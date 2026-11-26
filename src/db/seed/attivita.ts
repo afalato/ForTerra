@@ -319,6 +319,42 @@ export const SEED_ATTIVITA: Attivita[] = [
     modificataDallUtente: false
   },
   {
+    id: 'potatura_frutteto',
+    seedId: 'potatura_frutteto',
+    nome: 'Potatura frutteto / agrumi',
+    categoria: 'potatura',
+    modalitaAmmesse: ['manuale', 'elettrico', 'mezzo'],
+    strumentiSuggeriti: ['forbici_manuali', 'cesoie_elettriche', 'motosega'],
+    coltureAmmesse: ['frutteto', 'agrumeto', 'frutta_guscio'],
+    versioneSeed: 2,
+    isSistema: true,
+    modificataDallUtente: false
+  },
+  {
+    id: 'diradamento_frutti',
+    seedId: 'diradamento_frutti',
+    nome: 'Diradamento frutti',
+    categoria: 'potatura',
+    modalitaAmmesse: ['manuale'],
+    strumentiSuggeriti: ['manuale', 'forbici_manuali'],
+    coltureAmmesse: ['frutteto'],
+    versioneSeed: 2,
+    isSistema: true,
+    modificataDallUtente: false
+  },
+  {
+    id: 'gestione_reti_antigrandine',
+    seedId: 'gestione_reti_antigrandine',
+    nome: 'Apertura / Chiusura reti antigrandine',
+    categoria: 'impianto',
+    modalitaAmmesse: ['manuale', 'mezzo'],
+    strumentiSuggeriti: ['manuale', 'carro_raccolta', 'trattore'],
+    coltureAmmesse: ['frutteto', 'vigneto'],
+    versioneSeed: 2,
+    isSistema: true,
+    modificataDallUtente: false
+  },
+  {
     id: 'potatura_formazione',
     seedId: 'potatura_formazione',
     nome: 'Potatura di formazione',
@@ -557,8 +593,8 @@ export const SEED_ATTIVITA: Attivita[] = [
     categoria: 'raccolta',
     modalitaAmmesse: ['manuale'],
     strumentiSuggeriti: ['manuale'],
-    coltureAmmesse: ['frutteto'],
-    versioneSeed: 1,
+    coltureAmmesse: ['frutteto', 'agrumeto', 'frutta_guscio'],
+    versioneSeed: 2,
     isSistema: true,
     modificataDallUtente: false
   },

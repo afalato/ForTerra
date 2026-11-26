@@ -1,6 +1,7 @@
 import { db } from './schema';
 import { format } from 'date-fns';
 import { SEED_PREZZIARIO } from './seed/prezziario';
+import { SEED_MATERIALI } from './seed/materiali';
 import {
   Proprietario,
   Terreno,
@@ -26,7 +27,8 @@ import {
   AnalisiMaturazione,
   RilievoCampo,
   MeteoTerrenoCache,
-  SpesaTerreno
+  SpesaTerreno,
+  MaterialeCatalogo
 } from '../domain/types';
 
 // ======================= ANAGRAFICHE =======================
@@ -336,6 +338,27 @@ export async function salvaTrattamentoCompleto(
   personeConQuota: { personaId: string; quotaGiornata?: QuotaGiornata; ore?: number }[] = []
 ): Promise<void> {
   await db.transaction('rw', db.trattamenti, db.trattamentoPersone, db.magazzino, async () => {
+    const precedente = await db.trattamenti.get(trattamento.id);
+
+    // Ripristina giacenza eventuale precedente se era già stato eseguito con scarico
+    if (
+      precedente &&
+      !precedente.deletedAt &&
+      precedente.stato === 'fatto' &&
+      precedente.lottoMagazzinoId &&
+      precedente.quantitaTotaleProdotto &&
+      precedente.quantitaTotaleProdotto > 0
+    ) {
+      const lottoPrec = await db.magazzino.get(precedente.lottoMagazzinoId);
+      if (lottoPrec) {
+        const ripristinato = Math.min(
+          lottoPrec.quantitaIniziale,
+          Number((lottoPrec.quantitaResidua + precedente.quantitaTotaleProdotto).toFixed(3))
+        );
+        await db.magazzino.update(lottoPrec.id, { quantitaResidua: ripristinato });
+      }
+    }
+
     await db.trattamenti.put(trattamento);
     await db.trattamentoPersone.where('trattamentoId').equals(trattamento.id).delete();
     for (const p of personeConQuota) {
@@ -349,11 +372,20 @@ export async function salvaTrattamentoCompleto(
       });
     }
 
-    // Se associato a un lotto magazzino, scarica la quantità distribuita
-    if (trattamento.lottoMagazzinoId && trattamento.quantitaTotaleProdotto && trattamento.stato === 'fatto') {
+    // Se associato a un lotto magazzino ed eseguito, scarica la quantità distribuita
+    if (
+      trattamento.lottoMagazzinoId &&
+      trattamento.quantitaTotaleProdotto &&
+      trattamento.quantitaTotaleProdotto > 0 &&
+      trattamento.stato === 'fatto' &&
+      !trattamento.deletedAt
+    ) {
       const lotto = await db.magazzino.get(trattamento.lottoMagazzinoId);
       if (lotto) {
-        const residuo = Math.max(0, lotto.quantitaResidua - trattamento.quantitaTotaleProdotto);
+        const residuo = Math.max(
+          0,
+          Number((lotto.quantitaResidua - trattamento.quantitaTotaleProdotto).toFixed(3))
+        );
         await db.magazzino.update(lotto.id, { quantitaResidua: residuo });
       }
     }
@@ -361,15 +393,59 @@ export async function salvaTrattamentoCompleto(
 }
 
 export async function segnaTrattamentoEseguito(id: string, dataEsecuzione: string): Promise<void> {
-  await db.trattamenti.update(id, {
-    stato: 'fatto',
-    dataFatto: dataEsecuzione,
-    updatedAt: new Date().toISOString()
+  await db.transaction('rw', db.trattamenti, db.magazzino, async () => {
+    const trat = await db.trattamenti.get(id);
+    if (!trat || trat.deletedAt) return;
+
+    const eraGiaFatto = trat.stato === 'fatto';
+    await db.trattamenti.update(id, {
+      stato: 'fatto',
+      dataFatto: dataEsecuzione,
+      updatedAt: new Date().toISOString()
+    });
+
+    if (
+      !eraGiaFatto &&
+      trat.lottoMagazzinoId &&
+      trat.quantitaTotaleProdotto &&
+      trat.quantitaTotaleProdotto > 0
+    ) {
+      const lotto = await db.magazzino.get(trat.lottoMagazzinoId);
+      if (lotto) {
+        const residuo = Math.max(
+          0,
+          Number((lotto.quantitaResidua - trat.quantitaTotaleProdotto).toFixed(3))
+        );
+        await db.magazzino.update(lotto.id, { quantitaResidua: residuo });
+      }
+    }
   });
 }
 
 export async function softDeleteTrattamento(id: string): Promise<void> {
-  await db.trattamenti.update(id, { deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+  await db.transaction('rw', db.trattamenti, db.magazzino, async () => {
+    const trat = await db.trattamenti.get(id);
+    if (!trat || trat.deletedAt) return;
+
+    const now = new Date().toISOString();
+    await db.trattamenti.update(id, { deletedAt: now, updatedAt: now });
+
+    if (
+      trat.stato === 'fatto' &&
+      trat.lottoMagazzinoId &&
+      trat.quantitaTotaleProdotto &&
+      trat.quantitaTotaleProdotto > 0
+    ) {
+      const lotto = await db.magazzino.get(trat.lottoMagazzinoId);
+      if (lotto) {
+        const ripristinato = Math.min(
+          lotto.quantitaIniziale,
+          Number((lotto.quantitaResidua + trat.quantitaTotaleProdotto).toFixed(3))
+        );
+        await db.magazzino.update(lotto.id, { quantitaResidua: ripristinato });
+      }
+    }
+  });
 }
 
 // ======================= MAGAZZINO FITOFARMACI =======================
@@ -475,4 +551,69 @@ export async function salvaSpeseTerrenoBatch(spese: SpesaTerreno[]): Promise<voi
 
 export async function softDeleteSpesaTerreno(id: string): Promise<void> {
   await db.speseTerreno.update(id, { deletedAt: new Date().toISOString() });
+}
+
+export async function sostituisciSpeseDaProgettoImpianto(
+  terrenoId: string,
+  progettoId: string,
+  nuoveSpese: SpesaTerreno[]
+): Promise<void> {
+  const now = new Date().toISOString();
+  await db.transaction('rw', db.speseTerreno, async () => {
+    await db.speseTerreno
+      .where('terrenoId')
+      .equals(terrenoId)
+      .filter((s) => !s.deletedAt && (Boolean(s.progettoImpiantoId) || s.id.startsWith('spesa_bom_')))
+      .modify({ deletedAt: now });
+
+    if (nuoveSpese.length > 0) {
+      await db.speseTerreno.bulkPut(
+        nuoveSpese.map((s) => ({
+          ...s,
+          progettoImpiantoId: s.progettoImpiantoId || progettoId,
+        }))
+      );
+    }
+  });
+}
+
+// ======================= BASE DATI MATERIALI & COSTI =======================
+
+export async function getMaterialiCatalogoAttivi(): Promise<MaterialeCatalogo[]> {
+  return await db.materialiCatalogo.filter((m) => !m.deletedAt).toArray();
+}
+
+export async function salvaMaterialeCatalogo(materiale: MaterialeCatalogo): Promise<void> {
+  await db.materialiCatalogo.put(materiale);
+}
+
+export async function softDeleteMaterialeCatalogo(id: string): Promise<void> {
+  await db.materialiCatalogo.update(id, { deletedAt: new Date().toISOString() });
+}
+
+export async function ripristinaMaterialiMediaNazionale(): Promise<number> {
+  await db.transaction('rw', db.materialiCatalogo, async () => {
+    await db.materialiCatalogo.clear();
+    await db.materialiCatalogo.bulkPut(SEED_MATERIALI);
+  });
+  return SEED_MATERIALI.length;
+}
+
+export async function aggiornaMaterialiMassivo(variazionePct: number): Promise<number> {
+  if (isNaN(variazionePct) || variazionePct === 0) return 0;
+  const pctSicura = Math.max(-90, Math.min(500, variazionePct));
+  const moltiplicatore = 1 + pctSicura / 100;
+  let count = 0;
+
+  await db.transaction('rw', db.materialiCatalogo, async () => {
+    await db.materialiCatalogo
+      .filter((m) => !m.deletedAt)
+      .modify((mat) => {
+        mat.costoUnitarioEuro = Math.max(0, Math.round(mat.costoUnitarioEuro * moltiplicatore * 100) / 100);
+        mat.modificataDallUtente = true;
+        count++;
+      });
+  });
+
+  return count;
 }

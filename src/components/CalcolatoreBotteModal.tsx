@@ -3,7 +3,7 @@ import { Modal } from './Modal';
 import { calcolaMiscelaBotte } from '../domain/sicurezzaAgronomica';
 import { Calculator, AlertTriangle, Droplets, Copy, Check } from 'lucide-react';
 import { Terreno, Prodotto } from '../domain/types';
-import { useToast } from './Toast';
+import { useToast } from './toastContext';
 
 export interface CalcolatoreBotteModalProps {
   isOpen: boolean;
@@ -31,13 +31,19 @@ export const CalcolatoreBotteModal: React.FC<CalcolatoreBotteModalProps> = ({
   const [doseValore, setDoseValore] = useState<number>(2.5);
   const [doseUnita, setDoseUnita] = useState<'kg/ha' | 'L/ha' | 'g/hl' | 'ml/hl'>('kg/ha');
   const [prodottoId, setProdottoId] = useState<string>('');
+  const lastOpenSyncRef = React.useRef<boolean>(false);
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !lastOpenSyncRef.current) {
+      lastOpenSyncRef.current = true;
       const targetId = terrenoInizialeId || (terreni[0]?.id || '');
-      setTerrenoId(targetId);
       const t = terreni.find((x) => x.id === targetId);
-      if (t) setSuperficieHa(t.superficieHa);
+      queueMicrotask(() => {
+        setTerrenoId(targetId);
+        if (t) setSuperficieHa(t.superficieHa);
+      });
+    } else if (!isOpen) {
+      lastOpenSyncRef.current = false;
     }
   }, [isOpen, terrenoInizialeId, terreni]);
 
@@ -82,7 +88,7 @@ export const CalcolatoreBotteModal: React.FC<CalcolatoreBotteModalProps> = ({
     return terreni.find((t) => t.id === terrenoId);
   }, [terreni, terrenoId]);
 
-  const handleCopiaRicetta = () => {
+  const handleCopiaRicetta = async () => {
     const nomeProd = prodottoSelezionato ? prodottoSelezionato.nome : 'Formulato';
     let testo = `📋 PREPARAZIONE BOTTE - ${terrenoSelezionato?.nome || 'Trattamento'}\n`;
     testo += `Superficie: ${superficieHa.toFixed(2)} ha · Volume: ${volumeAcquaLHa} L/ha\n`;
@@ -92,10 +98,31 @@ export const CalcolatoreBotteModal: React.FC<CalcolatoreBotteModalProps> = ({
       testo += `➜ Versa ${calcolo.dosePerBottePiena} ${calcolo.unitaDoseSingola} di ${nomeProd}\n\n`;
     }
     if (calcolo.dosePerBotteParziale > 0) {
-      testo += `⚠️ ULTIMA BOTTE PARZIALE (${calcolo.litriBotteParziale} L acqua):\n`;
+      testo += `${calcolo.numeroBottiPiene > 0 ? '⚠️ ULTIMA BOTTE PARZIALE' : '🚜 BOTTE UNICA'} (${calcolo.litriBotteParziale} L acqua):\n`;
       testo += `➜ Versa ${calcolo.dosePerBotteParziale} ${calcolo.unitaDoseSingola} di ${nomeProd}\n`;
     }
-    navigator.clipboard.writeText(testo);
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(testo);
+      } else {
+        throw new Error('Clipboard API non disponibile');
+      }
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = testo;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+      } catch {
+        mostraToast({ messaggio: 'Copia automatica non supportata in questo browser', tipo: 'warning' });
+        document.body.removeChild(ta);
+        return;
+      }
+      document.body.removeChild(ta);
+    }
     setCopiato(true);
     mostraToast({ messaggio: 'Istruzioni botte copiate negli appunti (pronte per WhatsApp)', tipo: 'success' });
     setTimeout(() => setCopiato(false), 2500);
@@ -295,95 +322,129 @@ export const CalcolatoreBotteModal: React.FC<CalcolatoreBotteModalProps> = ({
           </div>
 
           {/* Schede operative botte piena e parziale */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {/* 1. Scheda Botte Piena */}
-            <div className="bg-white rounded-xl p-3.5 border-2 border-emerald-600/40 shadow-2xs space-y-2.5 flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between gap-1 mb-1">
-                  <span className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
-                    <span className="w-5 h-5 rounded-full bg-[#1E3F30] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
-                      {calcolo.numeroBottiPiene > 0 ? calcolo.numeroBottiPiene : 1}
-                    </span>
-                    <span>Botte Piena ({capacitaBotteLitri} Litri)</span>
+          {calcolo.numeroBottiPiene === 0 ? (
+            <div className="bg-white rounded-xl p-4 border-2 border-emerald-600/40 shadow-2xs space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
+                  <span className="w-5 h-5 rounded-full bg-[#1E3F30] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                    1
                   </span>
-                  {calcolo.numeroBottiPiene > 1 && (
-                    <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full shrink-0">
-                      Ripeti x{calcolo.numeroBottiPiene} volte
-                    </span>
-                  )}
+                  <span>Botte Unica Parziale ({calcolo.litriBotteParziale} Litri su {capacitaBotteLitri} L)</span>
+                </span>
+                <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full shrink-0">
+                  Singolo passaggio
+                </span>
+              </div>
+              <div className="p-3 bg-emerald-50/70 rounded-lg border border-emerald-100 flex items-baseline justify-between">
+                <div>
+                  <span className="text-[10px] text-stone-500 font-semibold uppercase block">
+                    Dose formulato da versare
+                  </span>
+                  <div className="text-2xl font-black text-[#1E3F30] tabular-nums tracking-tight">
+                    {calcolo.dosePerBotteParziale}{' '}
+                    <span className="text-sm font-bold text-stone-700">{calcolo.unitaDoseSingola}</span>
+                  </div>
                 </div>
-
-                <div className="p-2.5 bg-emerald-50/70 rounded-lg border border-emerald-100 flex items-baseline justify-between mt-2">
-                  <div>
-                    <span className="text-[10px] text-stone-500 font-semibold uppercase block">
-                      Dose formulato da versare
-                    </span>
-                    <div className="text-2xl font-black text-[#1E3F30] tabular-nums tracking-tight">
-                      {calcolo.dosePerBottePiena}{' '}
-                      <span className="text-sm font-bold text-stone-700">{calcolo.unitaDoseSingola}</span>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-[10px] text-stone-500 font-medium block">Acqua netta</span>
-                    <span className="text-xs font-bold text-stone-800 tabular-nums">{capacitaBotteLitri} L</span>
-                  </div>
+                <div className="text-right">
+                  <span className="text-[10px] text-stone-500 font-medium block">Acqua da caricare</span>
+                  <span className="text-sm font-bold text-stone-900 tabular-nums">{calcolo.litriBotteParziale} L</span>
                 </div>
               </div>
-
               <div className="text-[11px] text-stone-600">
-                Riempi a metà con acqua, attiva l'agitatore, versa il prodotto e porta a volume.
+                La superficie richiede meno di una botte intera: carica esattamente <strong>{calcolo.litriBotteParziale} Litri</strong> d'acqua per mantenere la concentrazione di etichetta.
               </div>
             </div>
-
-            {/* 2. Scheda Botte Parziale o Chiusura */}
-            {calcolo.dosePerBotteParziale > 0 ? (
-              <div className="bg-white rounded-xl p-3.5 border-2 border-amber-500/50 shadow-2xs space-y-2.5 flex flex-col justify-between">
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* 1. Scheda Botte Piena */}
+              <div className="bg-white rounded-xl p-3.5 border-2 border-emerald-600/40 shadow-2xs space-y-2.5 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between gap-1 mb-1">
                     <span className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
-                      <span className="w-5 h-5 rounded-full bg-amber-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
-                        !
+                      <span className="w-5 h-5 rounded-full bg-[#1E3F30] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                        {calcolo.numeroBottiPiene}
                       </span>
-                      <span>Ultima Botte di Chiusura</span>
+                      <span>Botte Piena ({capacitaBotteLitri} Litri)</span>
                     </span>
-                    <span className="text-[10px] font-bold text-amber-900 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full shrink-0">
-                      Botte Parziale
-                    </span>
+                    {calcolo.numeroBottiPiene > 1 && (
+                      <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full shrink-0">
+                        Ripeti x{calcolo.numeroBottiPiene} volte
+                      </span>
+                    )}
                   </div>
 
-                  <div className="p-2.5 bg-amber-50/70 rounded-lg border border-amber-100 flex items-baseline justify-between mt-2">
+                  <div className="p-2.5 bg-emerald-50/70 rounded-lg border border-emerald-100 flex items-baseline justify-between mt-2">
                     <div>
                       <span className="text-[10px] text-stone-500 font-semibold uppercase block">
-                        Dose ridotta di chiusura
+                        Dose formulato da versare
                       </span>
-                      <div className="text-2xl font-black text-amber-950 tabular-nums tracking-tight">
-                        {calcolo.dosePerBotteParziale}{' '}
+                      <div className="text-2xl font-black text-[#1E3F30] tabular-nums tracking-tight">
+                        {calcolo.dosePerBottePiena}{' '}
                         <span className="text-sm font-bold text-stone-700">{calcolo.unitaDoseSingola}</span>
                       </div>
                     </div>
                     <div className="text-right">
-                      <span className="text-[10px] text-stone-500 font-medium block">Acqua da caricare</span>
-                      <span className="text-xs font-bold text-amber-950 tabular-nums">{calcolo.litriBotteParziale} L</span>
+                      <span className="text-[10px] text-stone-500 font-medium block">Acqua netta</span>
+                      <span className="text-xs font-bold text-stone-800 tabular-nums">{capacitaBotteLitri} L</span>
                     </div>
                   </div>
                 </div>
 
-                <div className="text-[11px] text-amber-900 font-medium">
-                  Caricare soltanto <strong>{calcolo.litriBotteParziale} Litri</strong> d'acqua per non diluire eccessivamente la miscela.
+                <div className="text-[11px] text-stone-600">
+                  Riempi a metà con acqua, attiva l'agitatore, versa il prodotto e porta a volume.
                 </div>
               </div>
-            ) : (
-              <div className="bg-white rounded-xl p-3.5 border border-stone-200 shadow-2xs flex flex-col justify-center items-center text-center">
-                <div className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center mb-1.5">
-                  <Check className="w-4 h-4 stroke-[3]" />
+
+              {/* 2. Scheda Botte Parziale o Chiusura */}
+              {calcolo.dosePerBotteParziale > 0 ? (
+                <div className="bg-white rounded-xl p-3.5 border-2 border-amber-500/50 shadow-2xs space-y-2.5 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                      <span className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
+                        <span className="w-5 h-5 rounded-full bg-amber-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                          !
+                        </span>
+                        <span>Ultima Botte di Chiusura</span>
+                      </span>
+                      <span className="text-[10px] font-bold text-amber-900 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full shrink-0">
+                        Botte Parziale
+                      </span>
+                    </div>
+
+                    <div className="p-2.5 bg-amber-50/70 rounded-lg border border-amber-100 flex items-baseline justify-between mt-2">
+                      <div>
+                        <span className="text-[10px] text-stone-500 font-semibold uppercase block">
+                          Dose ridotta di chiusura
+                        </span>
+                        <div className="text-2xl font-black text-amber-950 tabular-nums tracking-tight">
+                          {calcolo.dosePerBotteParziale}{' '}
+                          <span className="text-sm font-bold text-stone-700">{calcolo.unitaDoseSingola}</span>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[10px] text-stone-500 font-medium block">Acqua da caricare</span>
+                        <span className="text-xs font-bold text-amber-950 tabular-nums">{calcolo.litriBotteParziale} L</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="text-[11px] text-amber-900 font-medium">
+                    Caricare soltanto <strong>{calcolo.litriBotteParziale} Litri</strong> d'acqua per non diluire eccessivamente la miscela.
+                  </div>
                 </div>
-                <div className="text-xs font-bold text-stone-900">Nessun residuo parziale</div>
-                <div className="text-[11px] text-stone-500 mt-0.5 max-w-xs">
-                  Il cantiere si chiude esattamente con {calcolo.numeroBottiPiene} {calcolo.numeroBottiPiene === 1 ? 'botte piena' : 'botti piene'}.
+              ) : (
+                <div className="bg-white rounded-xl p-3.5 border border-stone-200 shadow-2xs flex flex-col justify-center items-center text-center">
+                  <div className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center mb-1.5">
+                    <Check className="w-4 h-4 stroke-[3]" />
+                  </div>
+                  <div className="text-xs font-bold text-stone-900">Nessun residuo parziale</div>
+                  <div className="text-[11px] text-stone-500 mt-0.5 max-w-xs">
+                    Il cantiere si chiude esattamente con {calcolo.numeroBottiPiene} {calcolo.numeroBottiPiene === 1 ? 'botte piena' : 'botti piene'}.
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
 
           {/* Totali complessivi da prelevare e pesare */}
           <div className="p-3 bg-white rounded-xl border border-stone-200 space-y-1.5 shadow-2xs">

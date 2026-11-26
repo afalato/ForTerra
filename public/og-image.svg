@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <rect width="1200" height="630" fill="#F7F6F2"/>
+  <rect x="0" y="0" width="1200" height="16" fill="#244235"/>
+  <rect x="0" y="614" width="1200" height="16" fill="#244235"/>
+  <g transform="translate(88, 130)">
+    <rect width="120" height="120" rx="28" fill="#244235"/>
+    <circle cx="86" cy="34" r="13" fill="#D49B38"/>
+    <path d="M18 80 C38 62, 64 62, 102 78 L102 102 L18 102 Z" fill="#1B3328"/>
+    <path d="M18 88 C42 74, 70 74, 102 86" fill="none" stroke="#84A98C" stroke-width="4" stroke-linecap="round"/>
+    <path d="M48 74 C48 45, 64 28, 78 26 C75 43, 66 60, 48 74 Z" fill="#F7F6F2"/>
+    <path d="M48 74 C40 56, 30 48, 22 46 C26 60, 34 68, 48 74 Z" fill="#BFD5C8"/>
+  </g>
+  <text x="240" y="198" font-family="system-ui, -apple-system, sans-serif" font-size="72" font-weight="800" fill="#1C1917" letter-spacing="-1">ForTerra</text>
+  <text x="240" y="246" font-family="system-ui, -apple-system, sans-serif" font-size="28" font-weight="600" fill="#244235">Gestionale Agricolo &amp; CAD Impianti · 100% Offline-First</text>
+  <text x="88" y="345" font-family="system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#44403C">Vigneto · Uliveto · Frutteto · Agrumeto · Frutta a guscio · Kiwi</text>
+  <g transform="translate(88, 395)">
+    <rect x="0" y="0" width="235" height="58" rx="12" fill="#E7EFEA" stroke="#BFD5C8" stroke-width="2"/>
+    <text x="24" y="37" font-family="system-ui, sans-serif" font-size="22" font-weight="700" fill="#244235">100% Locale (IndexedDB)</text>
+    <rect x="260" y="0" width="245" height="58" rx="12" fill="#E7EFEA" stroke="#BFD5C8" stroke-width="2"/>
+    <text x="284" y="37" font-family="system-ui, sans-serif" font-size="22" font-weight="700" fill="#244235">Quaderno Campagna PAN</text>
+    <rect x="530" y="0" width="235" height="58" rx="12" fill="#E7EFEA" stroke="#BFD5C8" stroke-width="2"/>
+    <text x="554" y="37" font-family="system-ui, sans-serif" font-size="22" font-weight="700" fill="#244235">CAD Squadro &amp; Materiali</text>
+    <rect x="790" y="0" width="220" height="58" rx="12" fill="#FFFBEB" stroke="#FCD34D" stroke-width="2"/>
+    <text x="814" y="37" font-family="system-ui, sans-serif" font-size="22" font-weight="700" fill="#92400E">Open Source AGPLv3</text>
+  </g>
+  <text x="88" y="545" font-family="system-ui, -apple-system, sans-serif" font-size="24" font-weight="500" fill="#78716C">Nessun cloud, nessun account, installabile come PWA su Smartphone, Tablet e PC.</text>
+</svg>

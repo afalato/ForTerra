@@ -40,9 +40,6 @@ import {
   Proprietario,
   Persona,
   Squadra,
-  Terreno,
-  Attivita,
-  Strumento,
   Lavoro
 } from '../domain/types';
 import { generaId } from '../utils/id';
@@ -50,21 +47,24 @@ import {
   elaboraEstrazioneMensile,
   FiltriEstrazione
 } from '../domain/prezziario';
-import {
-  generaPdfRendicontoLavori,
-  OpzioniStampaLavori,
-  VoceLavoroPdfV2
-} from '../export/pdf';
+import type { VoceLavoroPdfV2 } from '../export/pdf';
 import { esportaCsvLavoriV2 } from '../export/csv';
 import { esportaBackupCompleto, ripristinaBackupCompleto } from '../export/backup';
 import { caricaAziendaDemo, rimuoviAziendaDemo } from '../db/seed';
+import { EMPTY_ARRAY } from '../utils/empty';
 import { SegmentedTabs } from '../components/SegmentedTabs';
+import { GestioneMaterialiPanel } from '../components/GestioneMaterialiPanel';
 import { Badge } from '../components/Badge';
 import { Modal } from '../components/Modal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { useToast } from '../components/Toast';
+import { useToast } from '../components/toastContext';
 
-type SottoSchedaGestione = 'rendiconti' | 'squadre_persone_clienti' | 'prezziario' | 'azienda_sistema';
+type SottoSchedaGestione =
+  | 'rendiconti'
+  | 'squadre_persone_clienti'
+  | 'prezziario'
+  | 'materiali'
+  | 'azienda_sistema';
 
 export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ schedaIniziale }) => {
   const { mostraToast } = useToast();
@@ -72,35 +72,41 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
 
   useEffect(() => {
     if (schedaIniziale) {
-      setSchedaAttiva(schedaIniziale);
+      queueMicrotask(() => setSchedaAttiva(schedaIniziale));
     }
   }, [schedaIniziale]);
 
   // Dati Dexie
-  const lavori = useLiveQuery(() => getLavoriAttivi(), []) || [];
-  const lavoroPersone = useLiveQuery(() => getLavoroPersoneAll(), []) || [];
-  const proprietari = useLiveQuery(() => db.proprietari.filter((p) => !p.deletedAt).toArray(), []) || [];
-  const persone = useLiveQuery(() => db.persone.filter((p) => !p.deletedAt).toArray(), []) || [];
-  const squadre = useLiveQuery(() => db.squadre.filter((s) => !s.deletedAt).toArray(), []) || [];
-  const terreni = useLiveQuery(() => db.terreni.filter((t) => !t.deletedAt).toArray(), []) || [];
-  const attivitaList = useLiveQuery(() => db.attivita.toArray(), []) || [];
-  const strumentiList = useLiveQuery(() => db.strumenti.toArray(), []) || [];
-  const prezziario = useLiveQuery(() => db.prezziario.toArray(), []) || [];
+  const lavori = useLiveQuery(() => getLavoriAttivi(), []) ?? EMPTY_ARRAY;
+  const lavoroPersone = useLiveQuery(() => getLavoroPersoneAll(), []) ?? EMPTY_ARRAY;
+  const proprietari = useLiveQuery(() => db.proprietari.filter((p) => !p.deletedAt).toArray(), []) ?? EMPTY_ARRAY;
+  const persone = useLiveQuery(() => db.persone.filter((p) => !p.deletedAt).toArray(), []) ?? EMPTY_ARRAY;
+  const squadre = useLiveQuery(() => db.squadre.filter((s) => !s.deletedAt).toArray(), []) ?? EMPTY_ARRAY;
+  const terreni = useLiveQuery(() => db.terreni.filter((t) => !t.deletedAt).toArray(), []) ?? EMPTY_ARRAY;
+  const attivitaList = useLiveQuery(() => db.attivita.toArray(), []) ?? EMPTY_ARRAY;
+  const strumentiList = useLiveQuery(() => db.strumenti.toArray(), []) ?? EMPTY_ARRAY;
+  const coltureList = useLiveQuery(() => db.colture.toArray(), []) ?? EMPTY_ARRAY;
+  const prezziario = useLiveQuery(() => db.prezziario.toArray(), []) ?? EMPTY_ARRAY;
+  const impostazioni = useLiveQuery(() => db.impostazioni.toArray(), []) ?? EMPTY_ARRAY;
 
-  const aziendaNome = useLiveQuery(async () => (await db.impostazioni.get('nomeAzienda'))?.valore, []) || 'ForTerra';
-  const pIvaAzienda = useLiveQuery(async () => (await db.impostazioni.get('codiceFiscalePIva'))?.valore, []) || '';
-  const indirizzoAzienda = useLiveQuery(async () => (await db.impostazioni.get('indirizzoAzienda'))?.valore, []) || '';
-  const patentinoAzienda = useLiveQuery(async () => (await db.impostazioni.get('patentinoFitoAzienda'))?.valore, []) || '';
-  const haDatiDemo = useLiveQuery(async () => (await db.impostazioni.get('haDatiDemo'))?.valore, []) ?? false;
+  const impMap = useMemo(() => new Map(impostazioni.map((i) => [i.chiave, i.valore])), [impostazioni]);
+  const aziendaNome = impMap.get('nomeAzienda') || 'ForTerra';
+  const pIvaAzienda = impMap.get('codiceFiscalePIva') || impMap.get('pIvaAzienda') || '';
+  const indirizzoAzienda = impMap.get('indirizzoAzienda') || '';
+  const patentinoAzienda = impMap.get('patentinoFitoAzienda') || '';
+  const prezzoCarbDb = String(impMap.get('prezzoCarburanteAgricoloEuroLitro') ?? '1.00');
+  const haDatiDemo = Boolean(impMap.get('haDatiDemo'));
 
   const attivitaMap = useMemo(() => new Map(attivitaList.map((a) => [a.id, a])), [attivitaList]);
   const strumentiMap = useMemo(() => new Map(strumentiList.map((s) => [s.id, s])), [strumentiList]);
-  const oggiStr = format(new Date(), 'yyyy-MM-dd');
+
+  const [oggiDate] = useState(() => new Date());
+  const oggiStr = format(oggiDate, 'yyyy-MM-dd');
 
   // ================= SCHEDA 1: RENDICONTI ED ESTRAZIONI =================
   const [tipoPeriodo, setTipoPeriodo] = useState<'mese' | 'anno'>('mese');
-  const [meseCorrente, setMeseCorrente] = useState<Date>(new Date());
-  const [annoCorrente, setAnnoCorrente] = useState<number>(new Date().getFullYear());
+  const [meseCorrente, setMeseCorrente] = useState<Date>(() => new Date());
+  const [annoCorrente, setAnnoCorrente] = useState<number>(() => new Date().getFullYear());
   const [ambitoFiltro, setAmbitoFiltro] = useState<'tutti' | 'proprio' | 'terzi'>('tutti');
   const [clienteFiltroId, setClienteFiltroId] = useState<string>('');
   const [terrenoFiltroId, setTerrenoFiltroId] = useState<string>('');
@@ -120,7 +126,7 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
 
   const anniDisponibili = useMemo(() => {
     const anniSet = new Set<number>();
-    anniSet.add(new Date().getFullYear());
+    anniSet.add(oggiDate.getFullYear());
     for (const lav of lavori) {
       if (lav.data) {
         const y = parseInt(lav.data.slice(0, 4), 10);
@@ -128,7 +134,7 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
       }
     }
     return Array.from(anniSet).sort((a, b) => b - a);
-  }, [lavori]);
+  }, [lavori, oggiDate]);
 
   const filtriEstrazione: FiltriEstrazione = useMemo(() => {
     return {
@@ -228,7 +234,7 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
     }
   };
 
-  const handleEsportaPdfRendiconto = () => {
+  const handleEsportaPdfRendiconto = async () => {
     const periodoLabel = tipoPeriodo === 'mese'
       ? format(meseCorrente, 'MMMM yyyy', { locale: it })
       : `Anno ${annoCorrente}`;
@@ -241,21 +247,31 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
       const att = attivitaMap.get(r.lavoro.attivitaId)?.nome || r.lavoro.attivitaId;
       const mezzo = strumentiMap.get(r.lavoro.strumentoId)?.nome || r.lavoro.modalita;
       const opNomi = r.personeCoinvolte.map((p) => `${p.persona.nome} (${p.quota} gg)`).join(', ');
+      const terrainName = r.terreno?.nome || 'Campo';
+      const clienteOTerreno = r.cliente?.tipo === 'terzo'
+        ? `${r.cliente.nome} · ${terrainName}`
+        : terrainName;
+      const statoPagamento = r.lavoro.tipo !== 'terzi'
+        ? 'Interno'
+        : r.lavoro.statoPagamento === 'saldato'
+          ? 'Saldato'
+          : 'Da saldare';
 
       return {
         data: r.lavoro.data,
-        clienteOTerreno: r.cliente?.nome || r.terreno?.nome || 'Campo',
+        clienteOTerreno,
         attivita: att,
         mezzoOStrumento: mezzo,
         operatori: opNomi,
         giornateUomo: r.quotaPersonaSelezionata ?? r.lavoro.giornateUomoTotali,
         superficieHa: r.lavoro.superficieLavorataHa,
         importoEuro: r.valoreProQuotaEuro ?? r.lavoro.prezzoFinale,
-        statoPagamento: r.lavoro.statoPagamento === 'saldato' ? 'Saldato' : 'Da saldare',
+        statoPagamento,
         note: r.lavoro.note,
       };
     });
 
+    const { generaPdfRendicontoLavori } = await import('../export/pdf');
     generaPdfRendicontoLavori({
       azienda: { nome: aziendaNome, pIva: pIvaAzienda, indirizzo: indirizzoAzienda },
       titoloReport: titolo,
@@ -284,17 +300,26 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
       const att = attivitaMap.get(r.lavoro.attivitaId)?.nome || r.lavoro.attivitaId;
       const mezzo = strumentiMap.get(r.lavoro.strumentoId)?.nome || r.lavoro.modalita;
       const opNomi = r.personeCoinvolte.map((p) => `${p.persona.nome} (${p.quota} gg)`).join(', ');
+      const terrainName = r.terreno?.nome || 'Campo';
+      const clienteOTerreno = r.cliente?.tipo === 'terzo'
+        ? `${r.cliente.nome} · ${terrainName}`
+        : terrainName;
+      const statoPagamento = r.lavoro.tipo !== 'terzi'
+        ? 'Interno'
+        : r.lavoro.statoPagamento === 'saldato'
+          ? 'Saldato'
+          : 'Da saldare';
 
       return {
         data: r.lavoro.data,
-        clienteOTerreno: r.cliente?.nome || r.terreno?.nome || 'Campo',
+        clienteOTerreno,
         attivita: att,
         mezzoOStrumento: mezzo,
         operatori: opNomi,
         giornateUomo: r.quotaPersonaSelezionata ?? r.lavoro.giornateUomoTotali,
         superficieHa: r.lavoro.superficieLavorataHa,
         importoEuro: r.valoreProQuotaEuro ?? r.lavoro.prezzoFinale,
-        statoPagamento: r.lavoro.statoPagamento === 'saldato' ? 'Saldato' : 'Da saldare',
+        statoPagamento,
         note: r.lavoro.note,
       };
     });
@@ -512,6 +537,11 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
     const impHa = typeof vocePrezziarioForm.importoPerEttaro === 'number'
       ? vocePrezziarioForm.importoPerEttaro
       : parseFloat(String(vocePrezziarioForm.importoPerEttaro || 0).replace(',', '.'));
+    const minUscita =
+      vocePrezziarioForm.minimoUscitaEuro !== undefined &&
+      String(vocePrezziarioForm.minimoUscitaEuro) !== ''
+        ? parseFloat(String(vocePrezziarioForm.minimoUscitaEuro).replace(',', '.'))
+        : undefined;
 
     if (isNaN(impG) || impG < 0 || isNaN(impM) || impM < 0) {
       mostraToast({ messaggio: 'Inserisci importi validi maggiori o uguali a zero', tipo: 'warning' });
@@ -523,16 +553,23 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
       const isNuova = !prezziario.some((p) => p.id === vocePrezziarioForm.id);
       await salvaVocePrezziario({
         id: vocePrezziarioForm.id || generaId('prz'),
+        seedId: vocePrezziarioForm.seedId,
+        versioneSeed: vocePrezziarioForm.versioneSeed,
         nome: nomeTariffa,
         attivitaId: vocePrezziarioForm.attivitaId,
         colturaId: vocePrezziarioForm.colturaId || '*',
         strumentoId: vocePrezziarioForm.strumentoId,
         modalitaCalcolo: vocePrezziarioForm.modalitaCalcolo || 'per_persona',
-        importoGiornata: Number(impG.toFixed(1)),
-        importoMezzaGiornata: Number(impM.toFixed(1)),
-        importoPerEttaro: Number((impHa || 0).toFixed(1)),
+        importoGiornata: Number(impG.toFixed(2)),
+        importoMezzaGiornata: Number(impM.toFixed(2)),
+        importoPerEttaro: Number((impHa || 0).toFixed(2)),
+        minimoUscitaEuro:
+          minUscita !== undefined && !isNaN(minUscita) && minUscita > 0
+            ? Number(minUscita.toFixed(2))
+            : undefined,
         validaDal: vocePrezziarioForm.validaDal || oggiStr,
-        isSistema: false,
+        validaAl: vocePrezziarioForm.validaAl,
+        isSistema: vocePrezziarioForm.isSistema ?? false,
         modificataDallUtente: true,
       });
       setModalNuovaVocePrezziarioAperto(false);
@@ -592,25 +629,38 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
     });
   };
 
-  // ================= SCHEDA 4: AZIENDA E SISTEMA =================
+  // ================= SCHEDA 4/5: AZIENDA E SISTEMA =================
   const [formAziendaNome, setFormAziendaNome] = useState(aziendaNome);
   const [formPIva, setFormPIva] = useState(pIvaAzienda);
   const [formIndirizzo, setFormIndirizzo] = useState(indirizzoAzienda);
   const [formPatentino, setFormPatentino] = useState(patentinoAzienda);
+  const [formCarburanteEuro, setFormCarburanteEuro] = useState(prezzoCarbDb);
   const [salvandoAzienda, setSalvandoAzienda] = useState(false);
   const aziendaInitRef = useRef(false);
 
   useEffect(() => {
-    if (!aziendaInitRef.current && (aziendaNome !== 'ForTerra' || pIvaAzienda || indirizzoAzienda || patentinoAzienda)) {
-      setFormAziendaNome(aziendaNome || '');
-      setFormPIva(pIvaAzienda || '');
-      setFormIndirizzo(indirizzoAzienda || '');
-      setFormPatentino(patentinoAzienda || '');
+    if (
+      !aziendaInitRef.current &&
+      (aziendaNome !== 'ForTerra' || pIvaAzienda || indirizzoAzienda || patentinoAzienda || prezzoCarbDb !== '1.10')
+    ) {
       aziendaInitRef.current = true;
+      queueMicrotask(() => {
+        setFormAziendaNome(aziendaNome || '');
+        setFormPIva(pIvaAzienda || '');
+        setFormIndirizzo(indirizzoAzienda || '');
+        setFormPatentino(patentinoAzienda || '');
+        setFormCarburanteEuro(prezzoCarbDb || '1.10');
+      });
     }
-  }, [aziendaNome, pIvaAzienda, indirizzoAzienda, patentinoAzienda]);
+  }, [aziendaNome, pIvaAzienda, indirizzoAzienda, patentinoAzienda, prezzoCarbDb]);
 
   const handleSalvaDatiAzienda = async () => {
+    const carbParsed = parseFloat((formCarburanteEuro || '1.00').replace(',', '.'));
+    if (isNaN(carbParsed) || carbParsed <= 0) {
+      mostraToast({ messaggio: 'Inserisci un prezzo carburante UMA valido (€/L > 0)', tipo: 'warning' });
+      return;
+    }
+
     try {
       setSalvandoAzienda(true);
       await db.transaction('rw', [db.impostazioni, db.proprietari], async () => {
@@ -618,6 +668,7 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
         await setImpostazione('codiceFiscalePIva', formPIva.trim());
         await setImpostazione('indirizzoAzienda', formIndirizzo.trim());
         await setImpostazione('patentinoFitoAzienda', formPatentino.trim());
+        await setImpostazione('prezzoCarburanteAgricoloEuroLitro', carbParsed.toFixed(2));
 
         const propIo = await db.proprietari.filter(p => !p.deletedAt && p.tipo === 'io').first();
         if (propIo) {
@@ -628,7 +679,7 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
           });
         }
       });
-      mostraToast({ messaggio: 'Dati aziendali aggiornati', tipo: 'success' });
+      mostraToast({ messaggio: 'Dati aziendali e costo gasolio aggiornati', tipo: 'success' });
     } catch (err) {
       console.error(err);
       mostraToast({ messaggio: 'Errore durante il salvataggio dei dati aziendali', tipo: 'error' });
@@ -639,14 +690,14 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
 
   return (
     <div className="pb-28 max-w-7xl mx-auto px-4 sm:px-6 pt-4 space-y-6">
-      {/* Testata e selettore 4 schede */}
+      {/* Testata e selettore 5 schede */}
       <div className="space-y-3 border-b border-[#D6D3C9] pb-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-stone-900 tracking-tight">
             Gestione Aziendale e Rendicontazione
           </h1>
           <p className="text-xs sm:text-sm text-stone-600">
-            Estratti conto terzi, foglio presenze mensile, anagrafiche, prezziario unico e sistema
+            Estratti conto terzi, anagrafiche, prezziario unico, base dati materiali e impostazioni di sistema
           </p>
         </div>
 
@@ -655,12 +706,16 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
             { id: 'rendiconti', label: 'Rendiconti' },
             { id: 'squadre_persone_clienti', label: 'Anagrafiche' },
             { id: 'prezziario', label: 'Prezziario' },
+            { id: 'materiali', label: 'Materiali & Costi' },
             { id: 'azienda_sistema', label: 'Azienda' },
           ]}
           activeTab={schedaAttiva}
           onChange={setSchedaAttiva}
         />
       </div>
+
+      {/* ================= SCHEDA: BASE DATI MATERIALI & COSTI ================= */}
+      {schedaAttiva === 'materiali' && <GestioneMaterialiPanel />}
 
       {/* ================= SCHEDA 1: RENDICONTI ED ESTRAZIONI ================= */}
       {schedaAttiva === 'rendiconti' && (
@@ -1378,10 +1433,11 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
                 className="h-9 px-3 text-xs bg-stone-50 border border-stone-300 rounded-lg"
               >
                 <option value="tutte">Tutte le colture</option>
-                <option value="vigneto">Vigneto</option>
-                <option value="uliveto">Uliveto</option>
-                <option value="seminativo">Seminativo</option>
-                <option value="frutteto">Frutteto</option>
+                {coltureList.map((colt) => (
+                  <option key={colt.id} value={colt.id}>
+                    {colt.nome}
+                  </option>
+                ))}
                 <option value="*">Generali (*)</option>
               </select>
 
@@ -1415,8 +1471,8 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
             </div>
           </div>
 
-          {/* Tabella Prezziario editabile inline */}
-          <div className="overflow-x-auto">
+          {/* Tabella Prezziario Desktop (md:) */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs sm:text-sm">
               <thead className="bg-stone-50 text-stone-700 font-semibold border-b border-stone-200">
                 <tr>
@@ -1502,7 +1558,7 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
                             type="button"
                             onClick={() => apriModificaVocePrezziario(voce)}
                             className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
-                            title="Modifica tariffa (nome, lavorazione, mezzo, importi)"
+                            title="Modifica tariffa"
                             aria-label="Modifica tariffa"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
@@ -1524,6 +1580,96 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
               </tbody>
             </table>
           </div>
+
+          {/* Card View Prezziario Mobile-First (< md) */}
+          <div className="md:hidden divide-y divide-stone-100">
+            {prezziarioFiltrato.map((voce) => {
+              const att = attivitaMap.get(voce.attivitaId)?.nome || voce.attivitaId;
+              const str = strumentiMap.get(voce.strumentoId)?.nome || voce.strumentoId;
+              const nomeVisualizzato = voce.nome || att;
+
+              return (
+                <div key={`${voce.id}_${voce.importoGiornata}_${voce.importoMezzaGiornata}_${voce.importoPerEttaro}`} className="p-3.5 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-sm text-stone-900">{nomeVisualizzato}</div>
+                      <div className="text-xs text-stone-500 flex items-center gap-1.5 mt-0.5">
+                        <span className="capitalize">{voce.colturaId === '*' ? 'Generale' : voce.colturaId}</span>
+                        <span>·</span>
+                        <span>{str}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => apriModificaVocePrezziario(voce)}
+                        className="p-1.5 rounded-lg text-stone-500 hover:bg-stone-100"
+                        aria-label="Modifica tariffa"
+                      >
+                        <Edit2 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVoceDaEliminareId(voce.id)}
+                        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
+                        aria-label="Elimina tariffa"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    <div className="bg-stone-50 p-2 rounded-lg border border-stone-200">
+                      <span className="text-[10px] text-stone-500 block">1 gg (€)</span>
+                      <input
+                        type="number"
+                        step="0.5"
+                        defaultValue={voce.importoGiornata}
+                        onBlur={(e) => {
+                          const val = parseFloat(e.target.value);
+                          if (!isNaN(val) && val >= 0 && val !== voce.importoGiornata) {
+                            aggiornaVoceInline(voce, 'importoGiornata', val);
+                          }
+                        }}
+                        className="w-full font-bold text-stone-900 bg-white border border-stone-300 rounded px-1.5 py-0.5 mt-1 text-center tabular-nums"
+                      />
+                    </div>
+                    <div className="bg-stone-50 p-2 rounded-lg border border-stone-200">
+                      <span className="text-[10px] text-stone-500 block">½ gg (€)</span>
+                      <input
+                        type="number"
+                        step="0.5"
+                        defaultValue={voce.importoMezzaGiornata}
+                        onBlur={(e) => {
+                          const val = parseFloat(e.target.value);
+                          if (!isNaN(val) && val >= 0 && val !== voce.importoMezzaGiornata) {
+                            aggiornaVoceInline(voce, 'importoMezzaGiornata', val);
+                          }
+                        }}
+                        className="w-full font-bold text-stone-900 bg-white border border-stone-300 rounded px-1.5 py-0.5 mt-1 text-center tabular-nums"
+                      />
+                    </div>
+                    <div className="bg-stone-50 p-2 rounded-lg border border-stone-200">
+                      <span className="text-[10px] text-stone-500 block">Quota/ha (€)</span>
+                      <input
+                        type="number"
+                        step="0.5"
+                        defaultValue={voce.importoPerEttaro}
+                        onBlur={(e) => {
+                          const val = parseFloat(e.target.value);
+                          if (!isNaN(val) && val >= 0 && val !== voce.importoPerEttaro) {
+                            aggiornaVoceInline(voce, 'importoPerEttaro', val);
+                          }
+                        }}
+                        className="w-full font-semibold text-stone-900 bg-white border border-stone-300 rounded px-1.5 py-0.5 mt-1 text-center tabular-nums"
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -1537,7 +1683,7 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
               <p className="text-xs text-stone-600">Compaiono nelle intestazioni di Rendiconti e Quaderno di Campagna PAN</p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div>
                 <label className="text-xs font-medium text-stone-700 block mb-1">Ragione Sociale</label>
                 <input
@@ -1577,15 +1723,68 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
                   className="w-full h-11 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg"
                 />
               </div>
+
+              <div>
+                <label className="text-xs font-medium text-stone-700 block mb-1">
+                  Prezzo gasolio agricolo UMA (€/L)
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={formCarburanteEuro}
+                  onChange={(e) => setFormCarburanteEuro(e.target.value)}
+                  placeholder="es. 1.10"
+                  className="w-full h-11 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg tabular-nums font-bold"
+                />
+                <span className="text-[11px] text-stone-500 mt-1 block">
+                  Usato nelle stime automatiche di costo carburante per lavorazioni e trattamenti.
+                </span>
+              </div>
             </div>
 
             <div className="flex justify-end pt-2">
               <button
+                type="button"
                 onClick={handleSalvaDatiAzienda}
-                className="h-11 px-5 rounded-lg bg-[#244235] hover:bg-[#1B3328] text-white text-xs font-bold transition-colors cursor-pointer"
+                disabled={salvandoAzienda}
+                className="h-11 px-5 rounded-lg bg-[#244235] hover:bg-[#1B3328] disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer flex items-center gap-2"
               >
-                Salva impostazioni azienda
+                {salvandoAzienda && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{salvandoAzienda ? 'Salvataggio...' : 'Salva impostazioni azienda'}</span>
               </button>
+            </div>
+          </div>
+
+          {/* Licenza GNU AGPLv3, Codice Sorgente & Attribuzioni */}
+          <div className="bg-white rounded-xl border border-[#D6D3C9] p-5 shadow-2xs space-y-3">
+            <div className="border-b border-stone-200 pb-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-stone-900">Licenza GNU AGPLv3 &amp; Informazioni Legali</h2>
+                <p className="text-xs text-stone-600">Software libero offline-first per la gestione agricola e vitivinicola</p>
+              </div>
+              <a
+                href="/"
+                onClick={(e) => {
+                  e.preventDefault();
+                  window.history.pushState(null, '', '/');
+                  window.dispatchEvent(new PopStateEvent('popstate'));
+                }}
+                className="text-xs font-semibold text-[#244235] hover:underline shrink-0"
+              >
+                Torna alla pagina informativa (/) →
+              </a>
+            </div>
+            <div className="text-xs text-stone-700 space-y-1.5 leading-relaxed">
+              <p>
+                <strong>ForTerra v2.1</strong> è rilasciato sotto licenza{' '}
+                <strong>GNU Affero General Public License v3.0 (AGPL-3.0-or-later)</strong>. I dati aziendali restano esclusivamente sul tuo dispositivo in database locale (IndexedDB).
+              </p>
+              <p className="text-stone-600">
+                <strong>Avviso fitosanitario (D.Lgs. 150/2012 - PAN):</strong> i cataloghi prodotti, dosaggi, avversità e cicli hanno finalità esclusivamente di archivio gestionale e non sostituiscono l'etichetta ministeriale autorizzata né la consulenza agronomica abilitata.
+              </p>
+              <p className="text-[11px] text-stone-500">
+                Fonti &amp; Attribuzioni: Open-Meteo (CC BY 4.0) per previsioni e ricerca comuni; OpenStreetMap contributors &amp; Esri World Imagery per mappe Leaflet; Dexie.js, React, Tailwind CSS, Lucide Icons, jsPDF.
+              </p>
             </div>
           </div>
 
@@ -2187,10 +2386,11 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
                 className="w-full h-11 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg"
               >
                 <option value="*">Generale / Tutte le colture (*)</option>
-                <option value="vigneto">Vigneto</option>
-                <option value="uliveto">Uliveto</option>
-                <option value="seminativo">Seminativo</option>
-                <option value="frutteto">Frutteto</option>
+                {coltureList.map((colt) => (
+                  <option key={colt.id} value={colt.id}>
+                    {colt.nome}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -2219,6 +2419,7 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
                 <option value="per_persona">Per persona (in base alle quote presenze)</option>
                 <option value="per_cantiere">Per cantiere (tariffa fissa squadra)</option>
                 <option value="per_ettaro">Per ettaro (superficie lavorata)</option>
+                <option value="misto_cantiere_ettaro">Misto (quota cantiere + quota/ha)</option>
                 <option value="forfettario">A forfait</option>
               </select>
             </div>
@@ -2257,14 +2458,26 @@ export const Gestione: React.FC<{ schedaIniziale?: SottoSchedaGestione }> = ({ s
               />
             </div>
 
-            <div className="sm:col-span-2">
+            <div>
               <label className="text-xs font-semibold text-stone-700 block mb-1">Quota per ettaro (€/ha, facoltativa)</label>
               <input
                 type="text"
                 inputMode="decimal"
-                placeholder="es. 0 se non applicabile, oppure es. 45.0"
+                placeholder="es. 0 oppure 45.0"
                 value={vocePrezziarioForm.importoPerEttaro !== undefined ? vocePrezziarioForm.importoPerEttaro : ''}
                 onChange={(e) => setVocePrezziarioForm((prev) => ({ ...prev, importoPerEttaro: e.target.value as any }))}
+                className="w-full h-11 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-stone-700 block mb-1">Minimo uscita (€, facoltativo)</label>
+              <input
+                type="text"
+                inputMode="decimal"
+                placeholder="es. 60.0"
+                value={vocePrezziarioForm.minimoUscitaEuro !== undefined ? vocePrezziarioForm.minimoUscitaEuro : ''}
+                onChange={(e) => setVocePrezziarioForm((prev) => ({ ...prev, minimoUscitaEuro: e.target.value as any }))}
                 className="w-full h-11 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg tabular-nums"
               />
             </div>

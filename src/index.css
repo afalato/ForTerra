@@ -11,6 +11,14 @@
   }
 }
 
+/* Safe area per smartphone con gesture bar o notch */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
 /* Ergonomia da campo: touch action e prevenzione zoom indesiderato */
 button, input, select, textarea {
   touch-action: manipulation;

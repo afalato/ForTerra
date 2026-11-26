@@ -35,7 +35,7 @@ export const Modal: React.FC<ModalProps> = ({
     return () => {
       openModalsCount = Math.max(0, openModalsCount - 1);
       if (openModalsCount === 0) {
-        document.body.style.overflow = 'unset';
+        document.body.style.overflow = '';
       }
       window.removeEventListener('keydown', handleKeyDown);
     };
@@ -77,7 +77,7 @@ export const Modal: React.FC<ModalProps> = ({
             <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
-        <div className="p-5 max-h-[80vh] overflow-y-auto">
+        <div className="p-5 max-h-[82dvh] overflow-y-auto">
           {children}
         </div>
       </div>

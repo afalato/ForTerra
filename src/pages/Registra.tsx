@@ -11,7 +11,6 @@ import {
   Plus,
   X,
   Wrench,
-  User,
   RotateCcw,
   Loader2
 } from 'lucide-react';
@@ -20,18 +19,12 @@ import {
   salvaLavoroCompleto,
   salvaTrattamentoCompleto,
   salvaRaccolto,
-  getLavoriAttivi,
   getLavoroPersone,
   getOrCreateCampagna
 } from '../db/queries';
 import {
   Terreno,
-  Persona,
   Squadra,
-  Attivita,
-  Strumento,
-  Prodotto,
-  Avversita,
   QuotaGiornata,
   Lavoro,
   Trattamento,
@@ -45,8 +38,9 @@ import { baboToBrix, stimaAlcolDaBabo, calcolaResaFrantoio, classificaQualitaOli
 import { stimaCarburanteOperazione } from '../domain/carburante';
 import { SegmentedTabs } from '../components/SegmentedTabs';
 import { Badge } from '../components/Badge';
-import { useToast } from '../components/Toast';
+import { useToast } from '../components/toastContext';
 import { generaId } from '../utils/id';
+import { EMPTY_ARRAY } from '../utils/empty';
 
 type TabRegistra = 'lavoro' | 'trattamento' | 'raccolto';
 
@@ -64,32 +58,42 @@ export const Registra: React.FC<{
   const { mostraToast } = useToast();
   const [tabAttivo, setTabAttivo] = useState<TabRegistra>('lavoro');
 
-  // Dati da Dexie
-  const terreni = useLiveQuery(() => db.terreni.filter((t) => !t.deletedAt).toArray(), []) || [];
-  const proprietari = useLiveQuery(() => db.proprietari.filter((p) => !p.deletedAt).toArray(), []) || [];
-  const campagne = useLiveQuery(() => db.campagne.filter((c) => !c.deletedAt).toArray(), []) || [];
-  const persone = useLiveQuery(() => db.persone.filter((p) => !p.deletedAt).toArray(), []) || [];
-  const squadre = useLiveQuery(() => db.squadre.filter((s) => !s.deletedAt).toArray(), []) || [];
-  const attivitaList = useLiveQuery(() => db.attivita.toArray(), []) || [];
-  const strumentiList = useLiveQuery(() => db.strumenti.toArray(), []) || [];
-  const prezziarioList = useLiveQuery(() => db.prezziario.toArray(), []) || [];
-  const prodottiList = useLiveQuery(() => db.prodotti.filter((p) => !p.revocatoUE).toArray(), []) || [];
-  const magazzinoList = useLiveQuery(() => db.magazzino.filter((m) => !m.deletedAt).toArray(), []) || [];
-  const avversitaList = useLiveQuery(() => db.avversita.toArray(), []) || [];
-  const trattamentiEsistenti = useLiveQuery(() => db.trattamenti.filter((t) => !t.deletedAt).toArray(), []) || [];
+  // Dati da Dexie (EMPTY_ARRAY garantisce identità referenziale stabile)
+  const terreni = useLiveQuery(() => db.terreni.filter((t) => !t.deletedAt).toArray(), []) ?? EMPTY_ARRAY;
+  const proprietari = useLiveQuery(() => db.proprietari.filter((p) => !p.deletedAt).toArray(), []) ?? EMPTY_ARRAY;
+  const persone = useLiveQuery(() => db.persone.filter((p) => !p.deletedAt).toArray(), []) ?? EMPTY_ARRAY;
+  const squadre = useLiveQuery(() => db.squadre.filter((s) => !s.deletedAt).toArray(), []) ?? EMPTY_ARRAY;
+  const attivitaList = useLiveQuery(() => db.attivita.toArray(), []) ?? EMPTY_ARRAY;
+  const strumentiList = useLiveQuery(() => db.strumenti.toArray(), []) ?? EMPTY_ARRAY;
+  const prezziarioList = useLiveQuery(() => db.prezziario.toArray(), []) ?? EMPTY_ARRAY;
+  const prodottiList = useLiveQuery(() => db.prodotti.filter((p) => !p.revocatoUE).toArray(), []) ?? EMPTY_ARRAY;
+  const magazzinoList = useLiveQuery(() => db.magazzino.filter((m) => !m.deletedAt).toArray(), []) ?? EMPTY_ARRAY;
+  const avversitaList = useLiveQuery(() => db.avversita.toArray(), []) ?? EMPTY_ARRAY;
+  const trattamentiEsistenti = useLiveQuery(() => db.trattamenti.filter((t) => !t.deletedAt).toArray(), []) ?? EMPTY_ARRAY;
+  const coltureList = useLiveQuery(() => db.colture.toArray(), []) ?? EMPTY_ARRAY;
+  const impostazioniList = useLiveQuery(() => db.impostazioni.toArray(), []) ?? EMPTY_ARRAY;
 
   const proprietariMap = useMemo(() => new Map(proprietari.map((p) => [p.id, p])), [proprietari]);
   const terreniMap = useMemo(() => new Map(terreni.map((t) => [t.id, t])), [terreni]);
   const personeMap = useMemo(() => new Map(persone.map((p) => [p.id, p])), [persone]);
   const attivitaMap = useMemo(() => new Map(attivitaList.map((a) => [a.id, a])), [attivitaList]);
   const strumentiMap = useMemo(() => new Map(strumentiList.map((s) => [s.id, s])), [strumentiList]);
+  const coltureMap = useMemo(() => new Map(coltureList.map((c) => [c.id, c])), [coltureList]);
+
+  const prezzoCarburanteEuroLitro = useMemo(() => {
+    const raw = impostazioniList.find((i) => i.chiave === 'prezzoCarburanteAgricoloEuroLitro')?.valore;
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw;
+    const n = typeof raw === 'string' ? parseFloat(raw.replace(',', '.')) : NaN;
+    return Number.isFinite(n) && n > 0 ? n : 1.0;
+  }, [impostazioniList]);
 
   // Ultimo lavoro registrato
-  const ultimiLavori = useLiveQuery(() => db.lavori.filter((l) => !l.deletedAt).reverse().sortBy('data'), []) || [];
+  const ultimiLavori = useLiveQuery(() => db.lavori.filter((l) => !l.deletedAt).reverse().sortBy('data'), []) ?? EMPTY_ARRAY;
   const ultimoLavoro = ultimiLavori[0] as Lavoro | undefined;
 
-  const oggiStr = format(new Date(), 'yyyy-MM-dd');
-  const ieriStr = format(subDays(new Date(), 1), 'yyyy-MM-dd');
+  const [oggiDate] = useState(() => new Date());
+  const oggiStr = format(oggiDate, 'yyyy-MM-dd');
+  const ieriStr = format(subDays(oggiDate, 1), 'yyyy-MM-dd');
 
   // ================= GPS POSIZIONE VICINA =================
   const [terrenoPiuVicinoId, setTerrenoPiuVicinoId] = useState<string | null>(null);
@@ -127,11 +131,11 @@ export const Registra: React.FC<{
   useEffect(() => {
     if (!terrenoLavoroId && terreni.length > 0) {
       if (terrenoPiuVicinoId) {
-        setTerrenoLavoroId(terrenoPiuVicinoId);
+        queueMicrotask(() => setTerrenoLavoroId(terrenoPiuVicinoId));
       } else {
         const idProprietarioIo = proprietari.find((p) => p.tipo === 'io')?.id;
         const primo = terreni.find((t) => t.proprietarioId === idProprietarioIo) || terreni[0];
-        if (primo) setTerrenoLavoroId(primo.id);
+        if (primo) queueMicrotask(() => setTerrenoLavoroId(primo.id));
       }
     }
   }, [terreni, terrenoPiuVicinoId, terrenoLavoroId, proprietari]);
@@ -142,14 +146,17 @@ export const Registra: React.FC<{
       const defaultAttId = attivitaLavoroId || (attivitaList[0]?.id ?? 'potatura_secca');
       const attObj = attivitaList.find((a) => a.id === defaultAttId);
       const defaultStrumId = strumentoLavoroId || attObj?.strumentiSuggeriti?.[0] || strumentiList[0]?.id || '';
-      setPersoneLavoro([
-        {
-          personaId: persone[0].id,
-          quotaGiornata: 1,
-          attivitaId: defaultAttId,
-          strumentoId: defaultStrumId,
-        },
-      ]);
+      const firstId = persone[0].id;
+      queueMicrotask(() =>
+        setPersoneLavoro([
+          {
+            personaId: firstId,
+            quotaGiornata: 1,
+            attivitaId: defaultAttId,
+            strumentoId: defaultStrumId,
+          },
+        ])
+      );
     }
   }, [persone, personeLavoro.length, attivitaList, strumentiList, attivitaLavoroId, strumentoLavoroId]);
 
@@ -157,61 +164,89 @@ export const Registra: React.FC<{
   useEffect(() => {
     if (!attivitaLavoroId && attivitaList.length > 0) {
       const att = attivitaList.find((a) => a.id === 'potatura_secca') || attivitaList[0];
-      setAttivitaLavoroId(att.id);
-      if (att.strumentiSuggeriti?.[0]) {
-        setStrumentoLavoroId(att.strumentiSuggeriti[0]);
-      }
+      queueMicrotask(() => {
+        setAttivitaLavoroId(att.id);
+        if (att.strumentiSuggeriti?.[0]) {
+          setStrumentoLavoroId(att.strumentiSuggeriti[0]);
+        }
+      });
     }
   }, [attivitaList, attivitaLavoroId]);
 
   // Caricamento parametri iniziali da navigazione (es. da Cruscotto "Registra oggi")
   useEffect(() => {
     if (!initialParams) return;
-    if (initialParams.tab) {
-      setTabAttivo(initialParams.tab);
-    }
-    if (initialParams.terrenoId) {
-      setTerrenoLavoroId(initialParams.terrenoId);
-      const terr = terreni.find((t) => t.id === initialParams.terrenoId);
-      const prop = terr ? proprietariMap.get(terr.proprietarioId) : null;
-      if (prop) {
-        setFiltroAmbitoLavoro(prop.tipo === 'terzo' ? 'terzi' : 'proprio');
+    queueMicrotask(() => {
+      if (initialParams.tab) {
+        setTabAttivo(initialParams.tab);
       }
-    }
-    if (initialParams.attivitaId) {
-      setAttivitaLavoroId(initialParams.attivitaId);
-    }
-    if (initialParams.strumentoId) {
-      setStrumentoLavoroId(initialParams.strumentoId);
-    }
-    if (initialParams.squadraId) {
-      setSquadraSelezionataId(initialParams.squadraId);
-    }
-    if (initialParams.note) {
-      setNoteLavoro(initialParams.note);
-    }
-    if (Array.isArray(initialParams.personaIds) && initialParams.personaIds.length > 0) {
-      const q = (initialParams.quota as QuotaGiornata) || 1;
-      setPersoneLavoro(
-        initialParams.personaIds.map((pId: string) => ({
-          personaId: pId,
-          quotaGiornata: q,
-        }))
-      );
-    } else if (initialParams.quota) {
-      setPersoneLavoro((prev) =>
-        prev.map((p) => ({ ...p, quotaGiornata: initialParams.quota }))
-      );
-    }
+      if (initialParams.terrenoId) {
+        setTerrenoLavoroId(initialParams.terrenoId);
+        const terr = terreni.find((t) => t.id === initialParams.terrenoId);
+        if (terr) {
+          setSuperficieLavorataHa(terr.superficieHa);
+          const prop = proprietariMap.get(terr.proprietarioId);
+          if (prop) {
+            setFiltroAmbitoLavoro(prop.tipo === 'terzo' ? 'terzi' : 'proprio');
+          }
+        }
+      }
+      if (initialParams.attivitaId) {
+        setAttivitaLavoroId(initialParams.attivitaId);
+      }
+      if (initialParams.strumentoId) {
+        setStrumentoLavoroId(initialParams.strumentoId);
+      }
+      if (initialParams.squadraId) {
+        setSquadraSelezionataId(initialParams.squadraId);
+      }
+      if (initialParams.note) {
+        setNoteLavoro(initialParams.note);
+      }
+      if (Array.isArray(initialParams.personaIds) && initialParams.personaIds.length > 0) {
+        const q = (initialParams.quota as QuotaGiornata) || 1;
+        setPersoneLavoro(
+          initialParams.personaIds.map((pId: string) => ({
+            personaId: pId,
+            quotaGiornata: q,
+          }))
+        );
+      } else if (initialParams.quota) {
+        setPersoneLavoro((prev) =>
+          prev.map((p) => ({ ...p, quotaGiornata: initialParams.quota }))
+        );
+      }
+    });
   }, [initialParams, terreni, proprietariMap]);
 
-  // Aggiorna superficie con gli ettari del terreno selezionato
+  // Aggiorna superficie quando cambia l'appezzamento selezionato
   const terrenoLavoro = useMemo(() => terreni.find((t) => t.id === terrenoLavoroId), [terreni, terrenoLavoroId]);
+  const prevTerrenoLavoroIdRef = useRef<string>('');
   useEffect(() => {
-    if (terrenoLavoro && superficieLavorataHa === 0) {
-      setSuperficieLavorataHa(terrenoLavoro.superficieHa);
+    if (terrenoLavoro && prevTerrenoLavoroIdRef.current !== terrenoLavoro.id) {
+      prevTerrenoLavoroIdRef.current = terrenoLavoro.id;
+      const nuovaSup = terrenoLavoro.superficieHa;
+      queueMicrotask(() => setSuperficieLavorataHa(nuovaSup));
     }
-  }, [terrenoLavoro, superficieLavorataHa]);
+  }, [terrenoLavoro]);
+
+  const handleSelezionaTerrenoLavoro = (t: Terreno) => {
+    setTerrenoLavoroId(t.id);
+    setSuperficieLavorataHa(t.superficieHa);
+  };
+
+  const handleCambiaAmbitoLavoro = (ambito: 'proprio' | 'terzi') => {
+    setFiltroAmbitoLavoro(ambito);
+    const ioId = proprietari.find((p) => p.tipo === 'io')?.id;
+    const candidati = terreni.filter((t) =>
+      ambito === 'proprio' ? t.proprietarioId === ioId : t.proprietarioId !== ioId
+    );
+    if (!candidati.some((t) => t.id === terrenoLavoroId)) {
+      const primo = candidati[0];
+      setTerrenoLavoroId(primo?.id || '');
+      setSuperficieLavorataHa(primo?.superficieHa || 0);
+    }
+  };
 
   // Terreni filtrati per ambito (proprio / terzi)
   const terreniFiltratiLavoro = useMemo(() => {
@@ -384,7 +419,6 @@ export const Registra: React.FC<{
     if (!sorgente) return;
     const attId = sorgente.attivitaId || attivitaLavoroId || (attivitaList[0]?.id ?? 'potatura_secca');
     const strumId = sorgente.strumentoId || strumentoLavoroId || (strumentiList[0]?.id ?? '');
-    const nomeSorgente = personeMap.get(sorgente.personaId)?.nome || 'operatore';
 
     setPersoneLavoro((prev) =>
       prev.map((p) => ({
@@ -400,15 +434,6 @@ export const Registra: React.FC<{
       messaggio: `Applicato a tutta la squadra: ${attNome} (${strumNome})`,
       tipo: 'success',
     });
-  };
-
-  // Cambio attività e suggerimento strumento predefinito in base al prezziario
-  const onCambiaAttivita = (attId: string) => {
-    setAttivitaLavoroId(attId);
-    const strumentiValidi = getStrumentiPerAttivita(attId, terrenoLavoro?.colturaId);
-    if (strumentiValidi[0]?.id) {
-      setStrumentoLavoroId(strumentiValidi[0].id);
-    }
   };
 
   // Caricamento rapido parametri dell'ultimo lavoro registrato
@@ -541,7 +566,7 @@ export const Registra: React.FC<{
   }, [gruppiLavoro]);
 
   const prezzoFinaleEffettivo = isPrezzoManuale && prezzoManuale !== ''
-    ? Number(parseFloat(prezzoManuale).toFixed(2)) || 0
+    ? Number(parseFloat(prezzoManuale.replace(',', '.')).toFixed(2)) || 0
     : prezzoCalcolatoComplessivo;
 
   const richiedeSuperficie = useMemo(() => {
@@ -551,10 +576,6 @@ export const Registra: React.FC<{
         g.vocePrezziario?.modalitaCalcolo === 'misto_cantiere_ettaro'
     );
   }, [gruppiLavoro]);
-
-  const attivitaPrincipaleNome = useMemo(() => {
-    return attivitaList.find((a) => a.id === attivitaLavoroId)?.nome || 'Principale';
-  }, [attivitaList, attivitaLavoroId]);
 
   const handleSalvaLavoro = async () => {
     if (!terrenoLavoroId) {
@@ -570,7 +591,7 @@ export const Registra: React.FC<{
       setSalvandoLavoro(true);
       const committente = terrenoLavoro ? proprietariMap.get(terrenoLavoro.proprietarioId) : null;
       const isTerzi = committente?.tipo === 'terzo';
-      const annoLavoro = parseInt(dataLavoro.split('-')[0]) || new Date().getFullYear();
+      const annoLavoro = parseInt(dataLavoro.split('-')[0], 10) || oggiDate.getFullYear();
       const campagna = await getOrCreateCampagna(terrenoLavoroId, annoLavoro);
 
       for (let idx = 0; idx < gruppiLavoro.length; idx++) {
@@ -592,7 +613,7 @@ export const Registra: React.FC<{
           strumento: strumObj,
           superficieHa: superficieLavorataHa > 0 ? superficieLavorataHa : undefined,
           durataCantiere: g.durataCantiere,
-          prezzoCarburanteEuroLitro: 1.10
+          prezzoCarburanteEuroLitro,
         });
 
         const nuovoLavoro: Lavoro = {
@@ -660,6 +681,7 @@ export const Registra: React.FC<{
   const [avversitaSelezionate, setAvversitaSelezionate] = useState<string[]>([]);
   const [faseFenologica, setFaseFenologica] = useState('');
   const [operatoreTrattamentoId, setOperatoreTrattamentoId] = useState('');
+  const [mezzoStrumentoId, setMezzoStrumentoId] = useState<string>('atomizzatore');
   const [intervalloGiorniProssimo, setIntervalloGiorniProssimo] = useState<number>(14);
   const [salvandoTrattamento, setSalvandoTrattamento] = useState(false);
 
@@ -670,22 +692,65 @@ export const Registra: React.FC<{
   const [doseUnita, setDoseUnita] = useState<'g/hl' | 'ml/hl' | 'kg/ha' | 'L/ha'>('kg/ha');
   const [noteTrattamento, setNoteTrattamento] = useState('');
 
+  // Mezzi idonei per distribuzione trattamenti
+  const mezziTrattamento = useMemo(() => {
+    const idsPreferiti = new Set([
+      'atomizzatore',
+      'irroratrice',
+      'barra_diserbante',
+      'pompa_a_zaino',
+      'pompa_a_motore',
+      'trattore',
+      'altro_mezzo',
+    ]);
+    const filtrati = strumentiList.filter((s) => idsPreferiti.has(s.id));
+    return filtrati.length > 0 ? filtrati : strumentiList;
+  }, [strumentiList]);
+
+  const handleCambiaCapacitaBotte = (nuovaCapacita: number) => {
+    setCapacitaBotteL(nuovaCapacita);
+    if (nuovaCapacita <= 20) {
+      setMezzoStrumentoId('pompa_a_zaino');
+    } else if (mezzoStrumentoId === 'pompa_a_zaino') {
+      setMezzoStrumentoId(tipoTrattamento === 'diserbo' ? 'barra_diserbante' : 'atomizzatore');
+    }
+  };
+
+  const handleCambiaMezzoTrattamento = (nuovoMezzoId: string) => {
+    setMezzoStrumentoId(nuovoMezzoId);
+    if (nuovoMezzoId === 'pompa_a_zaino' && capacitaBotteL > 20) {
+      setCapacitaBotteL(16);
+    } else if (nuovoMezzoId !== 'pompa_a_zaino' && capacitaBotteL <= 20) {
+      setCapacitaBotteL(500);
+    }
+  };
+
+  const toggleAvversita = (avvId: string) => {
+    setAvversitaSelezionate((prev) =>
+      prev.includes(avvId) ? prev.filter((id) => id !== avvId) : [...prev, avvId]
+    );
+  };
+
   // Default terreno trattamento
   useEffect(() => {
     if (!terrenoTrattamentoId && terreni.length > 0) {
-      setTerrenoTrattamentoId(terrenoPiuVicinoId || terreni[0].id);
+      const targetId = terrenoPiuVicinoId || terreni[0].id;
+      queueMicrotask(() => setTerrenoTrattamentoId(targetId));
     }
   }, [terreni, terrenoPiuVicinoId, terrenoTrattamentoId]);
 
   // Default prodotto e operatore
   useEffect(() => {
     if (!prodottoTrattamentoId && prodottiList.length > 0) {
-      setProdottoTrattamentoId(prodottiList[0].id);
-      if (prodottiList[0].unitaDefault === 'L') setDoseUnita('L/ha');
-      else setDoseUnita('kg/ha');
+      const primoProd = prodottiList[0];
+      queueMicrotask(() => {
+        setProdottoTrattamentoId(primoProd.id);
+        setDoseUnita(primoProd.unitaDefault === 'L' ? 'L/ha' : 'kg/ha');
+      });
     }
     if (!operatoreTrattamentoId && persone.length > 0) {
-      setOperatoreTrattamentoId(persone[0].id);
+      const primaPersonaId = persone[0].id;
+      queueMicrotask(() => setOperatoreTrattamentoId(primaPersonaId));
     }
   }, [prodottiList, prodottoTrattamentoId, persone, operatoreTrattamentoId]);
 
@@ -694,6 +759,14 @@ export const Registra: React.FC<{
     [terreni, terrenoTrattamentoId]
   );
   const supTrattamentoHa = terrenoTrattamento?.superficieHa || 1;
+
+  const avversitaFiltrateTrattamento = useMemo(() => {
+    const colturaId = terrenoTrattamento?.colturaId;
+    if (!colturaId) return avversitaList;
+    return avversitaList.filter(
+      (a) => a.coltureTarget.length === 0 || a.coltureTarget.includes(colturaId)
+    );
+  }, [avversitaList, terrenoTrattamento]);
 
   // Calcolo Botte Miscela live
   const miscelaCalcolata = useMemo(() => {
@@ -720,11 +793,8 @@ export const Registra: React.FC<{
   }, [magazzinoList, prodottoTrattamentoId]);
 
   useEffect(() => {
-    if (lottiDisponibili.length > 0) {
-      setLottoMagazzinoId(lottiDisponibili[0].id);
-    } else {
-      setLottoMagazzinoId('');
-    }
+    const primoLottoId = lottiDisponibili.length > 0 ? lottiDisponibili[0].id : '';
+    queueMicrotask(() => setLottoMagazzinoId(primoLottoId));
   }, [lottiDisponibili]);
 
   const handleSalvaTrattamento = async () => {
@@ -739,7 +809,7 @@ export const Registra: React.FC<{
 
     try {
       setSalvandoTrattamento(true);
-      const annoTrat = parseInt(dataTrattamento.split('-')[0]) || new Date().getFullYear();
+      const annoTrat = parseInt(dataTrattamento.split('-')[0], 10) || oggiDate.getFullYear();
       const campagna = await getOrCreateCampagna(terrenoTrattamentoId, annoTrat);
 
       // Calcolo rame metallo se applicabile
@@ -753,12 +823,13 @@ export const Registra: React.FC<{
         ? format(addDays(parseISO(dataTrattamento), intervalloGiorniProssimo), 'yyyy-MM-dd')
         : null;
 
-      const strumAtomizzatore = strumentiList.find((s) => s.id === 'atomizzatore');
+      const mezzoIdEffettivo = mezzoStrumentoId || (capacitaBotteL <= 20 ? 'pompa_a_zaino' : 'atomizzatore');
+      const strumMezzo = strumentiList.find((s) => s.id === mezzoIdEffettivo);
       const stimaCarbTrattamento = stimaCarburanteOperazione({
-        strumento: strumAtomizzatore,
+        strumento: strumMezzo,
         superficieHa: supTrattamentoHa > 0 ? supTrattamentoHa : undefined,
-        durataCantiere: 0.5,
-        prezzoCarburanteEuroLitro: 1.10
+        durataCantiere: 1,
+        prezzoCarburanteEuroLitro,
       });
 
       const nuovoTrat: Trattamento = {
@@ -780,7 +851,7 @@ export const Registra: React.FC<{
         terrenoId: terrenoTrattamentoId,
         campagnaId: campagna ? campagna.id : '',
         operatorePersonaId: operatoreTrattamentoId,
-        mezzoStrumentoId: 'atomizzatore',
+        mezzoStrumentoId: mezzoIdEffettivo,
         carburanteLitriStimati: stimaCarbTrattamento.litriStimati > 0 ? stimaCarbTrattamento.litriStimati : undefined,
         carburanteCostoStimatoEuro: stimaCarbTrattamento.costoStimatoEuro > 0 ? stimaCarbTrattamento.costoStimatoEuro : undefined,
         prossimoData,
@@ -794,7 +865,7 @@ export const Registra: React.FC<{
         deletedAt: null,
       };
 
-      await salvaTrattamentoCompleto(nuovoTrat, operatoreTrattamentoId ? [{ personaId: operatoreTrattamentoId, quotaGiornata: 0.5 }] : []);
+      await salvaTrattamentoCompleto(nuovoTrat, operatoreTrattamentoId ? [{ personaId: operatoreTrattamentoId, quotaGiornata: 1 }] : []);
 
       mostraToast({
         messaggio: `Trattamento registrato (${miscelaCalcolata.quantitaTotaleProdotto} ${miscelaCalcolata.unitaTotale} distribuiti)`,
@@ -802,6 +873,7 @@ export const Registra: React.FC<{
       });
 
       setNoteTrattamento('');
+      setAvversitaSelezionate([]);
       onRegistrato?.();
     } catch (err) {
       console.error(err);
@@ -831,12 +903,19 @@ export const Registra: React.FC<{
   const [litriOlio, setLitriOlio] = useState<number>(0);
   const [aciditaOlioPct, setAciditaOlioPct] = useState<number>(0.2);
   const [costoMolitura, setCostoMolitura] = useState<string>('');
+
+  // Campi frutteto / agrumeto / frutta a guscio
+  const [calibroFrutta, setCalibroFrutta] = useState('');
+  const [numeroCasseBins, setNumeroCasseBins] = useState<string>('');
+  const [cellaFrigoDestinazione, setCellaFrigoDestinazione] = useState('');
+
   const [noteRaccolto, setNoteRaccolto] = useState('');
   const [salvandoRaccolto, setSalvandoRaccolto] = useState(false);
 
   useEffect(() => {
     if (!terrenoRaccoltaId && terreni.length > 0) {
-      setTerrenoRaccoltaId(terreni[0].id);
+      const primoId = terreni[0].id;
+      queueMicrotask(() => setTerrenoRaccoltaId(primoId));
     }
   }, [terreni, terrenoRaccoltaId]);
 
@@ -895,7 +974,7 @@ export const Registra: React.FC<{
 
     try {
       setSalvandoRaccolto(true);
-      const anno = parseInt(dataRaccolta.split('-')[0]) || new Date().getFullYear();
+      const anno = parseInt(dataRaccolta.split('-')[0], 10) || oggiDate.getFullYear();
       const campagna = await getOrCreateCampagna(terrenoRaccoltaId, anno);
 
       const prezzoUnit = prezzoUnitarioRaccolto
@@ -903,6 +982,9 @@ export const Registra: React.FC<{
         : null;
       const costoMol = costoMolitura
         ? parseFloat(costoMolitura.replace(',', '.'))
+        : undefined;
+      const casseNum = numeroCasseBins
+        ? parseInt(numeroCasseBins, 10)
         : undefined;
 
       const nuovoRac: Raccolto = {
@@ -933,6 +1015,11 @@ export const Registra: React.FC<{
         aciditaOlioPct: aciditaOlioPct > 0 ? aciditaOlioPct : undefined,
         costoMolituraEuro: costoMol && !isNaN(costoMol) ? costoMol : undefined,
 
+        // Frutteto / Agrumeto / Frutta a guscio
+        calibroFrutta: calibroFrutta.trim() || undefined,
+        numeroCasseBins: casseNum && !isNaN(casseNum) && casseNum > 0 ? casseNum : undefined,
+        cellaFrigoDestinazione: cellaFrigoDestinazione.trim() || undefined,
+
         note: noteRaccolto.trim() || undefined,
         isDemo: false,
         deletedAt: null,
@@ -945,6 +1032,11 @@ export const Registra: React.FC<{
         tipo: 'success',
       });
 
+      setQuantitaRaccolto(0);
+      setNoteRaccolto('');
+      setCalibroFrutta('');
+      setNumeroCasseBins('');
+      setCellaFrigoDestinazione('');
       onRegistrato?.();
     } catch (err) {
       console.error(err);
@@ -1056,7 +1148,7 @@ export const Registra: React.FC<{
                 <div className="grid grid-cols-2 gap-2 h-11">
                   <button
                     type="button"
-                    onClick={() => setFiltroAmbitoLavoro('proprio')}
+                    onClick={() => handleCambiaAmbitoLavoro('proprio')}
                     className={`rounded-lg text-sm font-semibold border transition-colors cursor-pointer flex items-center justify-center ${
                       filtroAmbitoLavoro === 'proprio'
                         ? 'bg-[#244235] text-white border-[#244235]'
@@ -1067,7 +1159,7 @@ export const Registra: React.FC<{
                   </button>
                   <button
                     type="button"
-                    onClick={() => setFiltroAmbitoLavoro('terzi')}
+                    onClick={() => handleCambiaAmbitoLavoro('terzi')}
                     className={`rounded-lg text-sm font-semibold border transition-colors cursor-pointer flex items-center justify-center ${
                       filtroAmbitoLavoro === 'terzi'
                         ? 'bg-[#244235] text-white border-[#244235]'
@@ -1099,13 +1191,12 @@ export const Registra: React.FC<{
               {terreniFiltratiLavoro.map((t) => {
                 const isSel = terrenoLavoroId === t.id;
                 const isVicino = terrenoPiuVicinoId === t.id;
-                const proprietario = proprietariMap.get(t.proprietarioId);
 
                 return (
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => setTerrenoLavoroId(t.id)}
+                    onClick={() => handleSelezionaTerrenoLavoro(t)}
                     className={`p-3 text-left rounded-lg border transition-all cursor-pointer flex flex-col justify-between min-h-[72px] ${
                       isSel
                         ? 'bg-[#E7EFEA] border-[#244235] ring-1 ring-[#244235]'
@@ -1414,8 +1505,8 @@ export const Registra: React.FC<{
             </div>
           </div>
 
-          {/* BARRA FISSA DI CHIUSURA IN BASSO (Allineata sopra la navbar h-16) */}
-          <div className="fixed bottom-16 md:bottom-0 left-0 right-0 bg-white border-t border-[#D6D3C9] px-3 py-2.5 z-30 shadow-lg">
+          {/* BARRA FISSA DI CHIUSURA IN BASSO (Allineata sopra la navbar h-16 con safe area) */}
+          <div className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] md:bottom-0 left-0 right-0 bg-white border-t border-[#D6D3C9] px-3 py-2.5 z-30 shadow-lg">
             <div className="max-w-4xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
               <div className="space-y-0.5 min-w-0">
                 <div className="flex items-center gap-1.5 sm:gap-2">
@@ -1506,7 +1597,7 @@ export const Registra: React.FC<{
               Parametri trattamento
             </label>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <div>
                 <label className="text-xs font-medium text-stone-600 block mb-1">Data esecuzione</label>
                 <input
@@ -1521,7 +1612,10 @@ export const Registra: React.FC<{
                 <label className="text-xs font-medium text-stone-600 block mb-1">Appezzamento</label>
                 <select
                   value={terrenoTrattamentoId}
-                  onChange={(e) => setTerrenoTrattamentoId(e.target.value)}
+                  onChange={(e) => {
+                    setTerrenoTrattamentoId(e.target.value);
+                    setAvversitaSelezionate([]);
+                  }}
                   className="w-full h-11 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg"
                 >
                   {terreni.map((t) => (
@@ -1533,6 +1627,25 @@ export const Registra: React.FC<{
               </div>
 
               <div>
+                <label className="text-xs font-medium text-stone-600 block mb-1">Tipo intervento</label>
+                <select
+                  value={tipoTrattamento}
+                  onChange={(e) => {
+                    const val = e.target.value as 'fitosanitario' | 'concimazione' | 'diserbo';
+                    setTipoTrattamento(val);
+                    if (val === 'diserbo' && mezzoStrumentoId === 'atomizzatore') {
+                      setMezzoStrumentoId('barra_diserbante');
+                    }
+                  }}
+                  className="w-full h-11 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg font-medium"
+                >
+                  <option value="fitosanitario">Fitosanitario / Difesa</option>
+                  <option value="concimazione">Concimazione fogliare / suolo</option>
+                  <option value="diserbo">Diserbo localizzato</option>
+                </select>
+              </div>
+
+              <div className="sm:col-span-2 lg:col-span-1">
                 <label className="text-xs font-medium text-stone-600 block mb-1">Prodotto fitosanitario</label>
                 <select
                   value={prodottoTrattamentoId}
@@ -1585,9 +1698,52 @@ export const Registra: React.FC<{
                   ))}
                 </select>
               </div>
+
+              <div>
+                <label className="text-xs font-medium text-stone-600 block mb-1">Mezzo di distribuzione</label>
+                <select
+                  value={mezzoStrumentoId}
+                  onChange={(e) => handleCambiaMezzoTrattamento(e.target.value)}
+                  className="w-full h-11 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg"
+                >
+                  {mezziTrattamento.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            {/* Fase e Avversità */}
+            {/* Avversità / Target biologico */}
+            {avversitaFiltrateTrattamento.length > 0 && (
+              <div className="pt-2 border-t border-stone-100 space-y-1.5">
+                <label className="text-xs font-medium text-stone-600 block">
+                  Avversità / Target del trattamento ({avversitaSelezionate.length} selezionate)
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {avversitaFiltrateTrattamento.map((avv) => {
+                    const sel = avversitaSelezionate.includes(avv.id);
+                    return (
+                      <button
+                        key={avv.id}
+                        type="button"
+                        onClick={() => toggleAvversita(avv.id)}
+                        className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                          sel
+                            ? 'bg-[#244235] text-white border-[#244235]'
+                            : 'bg-stone-50 text-stone-700 border-stone-300 hover:bg-stone-100'
+                        }`}
+                      >
+                        {sel ? '✓ ' : ''}{avv.nome}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Fase e Intervallo */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-stone-100">
               <div>
                 <label className="text-xs font-medium text-stone-600 block mb-1">Fase fenologica</label>
@@ -1604,7 +1760,7 @@ export const Registra: React.FC<{
                 <label className="text-xs font-medium text-stone-600 block mb-1">Prossimo trattamento tra:</label>
                 <select
                   value={intervalloGiorniProssimo}
-                  onChange={(e) => setIntervalloGiorniProssimo(parseInt(e.target.value))}
+                  onChange={(e) => setIntervalloGiorniProssimo(parseInt(e.target.value, 10))}
                   className="w-full h-10 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg"
                 >
                   <option value={0}>Nessuno / Fine ciclo</option>
@@ -1615,6 +1771,17 @@ export const Registra: React.FC<{
                   <option value={21}>21 giorni</option>
                 </select>
               </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-stone-600 block mb-1">Note trattamento (facoltative)</label>
+              <input
+                type="text"
+                placeholder="es. assenza di vento, trattate testate e filari esterni"
+                value={noteTrattamento}
+                onChange={(e) => setNoteTrattamento(e.target.value)}
+                className="w-full h-10 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg"
+              />
             </div>
           </div>
 
@@ -1632,7 +1799,7 @@ export const Registra: React.FC<{
                 <label className="text-xs text-stone-600 block mb-1">Capacità botte (L)</label>
                 <select
                   value={capacitaBotteL}
-                  onChange={(e) => setCapacitaBotteL(parseInt(e.target.value))}
+                  onChange={(e) => handleCambiaCapacitaBotte(parseInt(e.target.value, 10))}
                   className="w-full h-10 px-2 text-sm bg-stone-50 border border-stone-300 rounded-md font-semibold tabular-nums"
                 >
                   <option value={16}>16 L (Zaino)</option>
@@ -1650,7 +1817,7 @@ export const Registra: React.FC<{
                 <input
                   type="number"
                   value={volumeAcquaHa}
-                  onChange={(e) => setVolumeAcquaHa(parseInt(e.target.value) || 0)}
+                  onChange={(e) => setVolumeAcquaHa(parseInt(e.target.value, 10) || 0)}
                   className="w-full h-10 px-2 text-sm bg-stone-50 border border-stone-300 rounded-md font-semibold tabular-nums"
                 />
               </div>
@@ -1763,7 +1930,7 @@ export const Registra: React.FC<{
                 >
                   {terreni.map((t) => (
                     <option key={t.id} value={t.id}>
-                      {t.nome} ({t.colturaId === 'vigneto' ? 'Vigneto' : t.colturaId === 'uliveto' ? 'Uliveto' : t.colturaId})
+                      {t.nome} ({coltureMap.get(t.colturaId)?.nome || t.colturaId})
                     </option>
                   ))}
                 </select>
@@ -1810,10 +1977,12 @@ export const Registra: React.FC<{
               </div>
 
               <div>
-                <label className="text-xs font-medium text-stone-600 block mb-1">Prezzo unitario (€/q)</label>
+                <label className="text-xs font-medium text-stone-600 block mb-1">
+                  Prezzo unitario (€/{unitaRaccolto})
+                </label>
                 <input
                   type="number"
-                  step="1"
+                  step="0.5"
                   value={prezzoUnitarioRaccolto}
                   onChange={(e) => setPrezzoUnitarioRaccolto(e.target.value)}
                   placeholder="Opzionale"
@@ -1830,7 +1999,7 @@ export const Registra: React.FC<{
                 Parametri Vendemmia e Bolla Cantina
               </label>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                 <div>
                   <label className="text-xs text-stone-600 block mb-1">Gradi Babo (°Babo)</label>
                   <input
@@ -1863,6 +2032,18 @@ export const Registra: React.FC<{
                     value={aciditaTotale || ''}
                     onChange={(e) => setAciditaTotale(parseFloat(e.target.value) || 0)}
                     placeholder="es. 6.5"
+                    className="w-full h-10 px-2 text-sm bg-stone-50 border border-stone-300 rounded-md tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-stone-600 block mb-1">pH mosto</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={pH || ''}
+                    onChange={(e) => setPH(parseFloat(e.target.value) || 0)}
+                    placeholder="es. 3.25"
                     className="w-full h-10 px-2 text-sm bg-stone-50 border border-stone-300 rounded-md tabular-nums"
                   />
                 </div>
@@ -1900,7 +2081,7 @@ export const Registra: React.FC<{
                 Molitura Frantoio e Resa Olio
               </label>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
                   <label className="text-xs text-stone-600 block mb-1">Frantoio</label>
                   <input
@@ -1933,6 +2114,17 @@ export const Registra: React.FC<{
                     className="w-full h-10 px-3 text-sm bg-stone-50 border border-stone-300 rounded-md tabular-nums font-bold"
                   />
                 </div>
+                <div>
+                  <label className="text-xs text-stone-600 block mb-1">Costo molitura (€)</label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={costoMolitura}
+                    onChange={(e) => setCostoMolitura(e.target.value)}
+                    placeholder="es. 140.00"
+                    className="w-full h-10 px-3 text-sm bg-stone-50 border border-stone-300 rounded-md tabular-nums"
+                  />
+                </div>
               </div>
 
               {/* Box riepilogo resa e qualità olio */}
@@ -1955,6 +2147,71 @@ export const Registra: React.FC<{
               )}
             </div>
           )}
+
+          {/* SCHEDA SPECIFICA FRUTTETO / AGRUMETO / FRUTTA A GUSCIO */}
+          {terrenoRaccolta && ['frutteto', 'agrumeto', 'frutta_guscio'].includes(terrenoRaccolta.colturaId) && (
+            <div className="bg-white rounded-xl border border-[#D6D3C9] p-4 sm:p-5 shadow-2xs space-y-3">
+              <label className="text-xs font-semibold text-stone-700 uppercase tracking-wider block">
+                Calibro, Casse/Bins &amp; Conservazione Frutta
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-xs text-stone-600 block mb-1">Calibro / Pezzatura</label>
+                  <input
+                    type="text"
+                    value={calibroFrutta}
+                    onChange={(e) => setCalibroFrutta(e.target.value)}
+                    placeholder="es. Extra / AA (75-80 mm)"
+                    className="w-full h-10 px-3 text-sm bg-stone-50 border border-stone-300 rounded-md"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-stone-600 block mb-1">Numero casse / bins</label>
+                  <input
+                    type="number"
+                    min="0"
+                    inputMode="numeric"
+                    value={numeroCasseBins}
+                    onChange={(e) => setNumeroCasseBins(e.target.value)}
+                    placeholder="es. 24"
+                    className="w-full h-10 px-3 text-sm bg-stone-50 border border-stone-300 rounded-md tabular-nums font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-stone-600 block mb-1">Cella frigo / Magazzino</label>
+                  <input
+                    type="text"
+                    value={cellaFrigoDestinazione}
+                    onChange={(e) => setCellaFrigoDestinazione(e.target.value)}
+                    placeholder="es. Cella 3 - Centrale Ortofrutticola"
+                    className="w-full h-10 px-3 text-sm bg-stone-50 border border-stone-300 rounded-md"
+                  />
+                </div>
+              </div>
+
+              {quantitaRaccolto > 0 && parseInt(numeroCasseBins, 10) > 0 && (
+                <div className="text-xs text-[#244235] bg-[#E7EFEA] border border-[#BFD5C8] rounded-lg px-3 py-2 font-medium tabular-nums">
+                  Peso medio per cassa/bin:{' '}
+                  <strong>
+                    {((unitaRaccolto === 'q' ? quantitaRaccolto * 100 : quantitaRaccolto) / parseInt(numeroCasseBins, 10)).toFixed(1)} kg
+                  </strong>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Note raccolta */}
+          <div className="bg-white rounded-xl border border-[#D6D3C9] p-4 sm:p-5 shadow-2xs">
+            <label className="text-xs font-medium text-stone-600 block mb-1">Note raccolta / Partita (facoltative)</label>
+            <input
+              type="text"
+              value={noteRaccolto}
+              onChange={(e) => setNoteRaccolto(e.target.value)}
+              placeholder="es. primo stacco maturità commerciale, lotto tracciato..."
+              className="w-full h-10 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg"
+            />
+          </div>
 
           <div className="flex justify-end pt-2">
             <button

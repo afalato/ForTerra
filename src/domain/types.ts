@@ -93,7 +93,8 @@ export type ModalitaCalcoloPrezziario =
   | 'per_persona'
   | 'per_cantiere'
   | 'per_ettaro'
-  | 'misto_cantiere_ettaro';
+  | 'misto_cantiere_ettaro'
+  | 'forfettario';
 
 export interface VocePrezziario extends SeedFields {
   id: string;
@@ -353,6 +354,10 @@ export interface Raccolto {
   polifenoliMgKg?: number;
   costoMolituraEuro?: number;
   lottoOlio?: string;
+  // Campi opzionali Frutteto / Agrumeto / Guscio
+  calibroFrutta?: string;
+  numeroCasseBins?: number;
+  cellaFrigoDestinazione?: string;
   note?: string;
   isDemo: boolean;
   deletedAt: string | null;
@@ -430,6 +435,33 @@ export interface SeedMeta {
   ultimoAggiornamento: string;
 }
 
+// CATALOGO MATERIALI & COSTI (BASE DATI MODIFICABILE)
+export type CategoriaMateriale =
+  | 'piante_vivaio'
+  | 'palificazione'
+  | 'fili_ancoraggi'
+  | 'legatura_tutori'
+  | 'irrigazione'
+  | 'reti_protezione'
+  | 'fitosanitari_concimi'
+  | 'carburante'
+  | 'altro';
+
+export type UnitaMateriale = 'pz' | 'm' | 'kg' | 'L' | 'rotoli' | 'sacchi' | 'mq' | 'forfait';
+
+export interface MaterialeCatalogo extends SeedFields {
+  id: string;
+  nome: string;
+  categoria: CategoriaMateriale;
+  unita: UnitaMateriale;
+  costoUnitarioEuro: number;
+  coltureApplicabili: string[]; // es. ['vigneto', 'frutteto'] oppure ['*']
+  codiceUsoCad?: string;        // Chiave per preventivatore CAD (es. 'barbatella_vite', 'palo_testata', ...)
+  fornitorePreferito?: string;
+  note?: string;
+  deletedAt: string | null;
+}
+
 // SPESE & CENTRO DI COSTO TERRENO
 export type CategoriaSpesaTerreno =
   | 'palificazione_struttura' // Pali, fili, ancore, tendifilo
@@ -445,11 +477,12 @@ export interface SpesaTerreno {
   id: string;
   terrenoId: string;
   campagnaId?: string;
+  progettoImpiantoId?: string;
   data: string; // YYYY-MM-DD
   categoria: CategoriaSpesaTerreno;
   descrizione: string;
   quantita: number;
-  unita: 'pz' | 'm' | 'kg' | 'L' | 'rotoli' | 'sacchi' | 'forfait';
+  unita: UnitaMateriale;
   costoUnitarioEuro: number;
   costoTotaleEuro: number;
   fornitore?: string;
@@ -459,7 +492,7 @@ export interface SpesaTerreno {
   deletedAt: string | null;
 }
 
-// PROGETTAZIONE NUOVO IMPIANTO (CAD POLIGONALE)
+// PROGETTAZIONE NUOVO IMPIANTO (CAD POLIGONALE MULTI-COLTURA)
 export interface CoordinatePunto {
   x: number; // metri est
   y: number; // metri nord
@@ -467,7 +500,35 @@ export interface CoordinatePunto {
   lng?: number;
 }
 
-export type TipoFormaImpianto = 'filare' | 'tendone' | 'quinconce';
+export type ColturaImpianto =
+  | 'vigneto'
+  | 'uliveto'
+  | 'frutteto'
+  | 'agrumeto'
+  | 'frutta_guscio'
+  | 'actinidia'
+  | 'generico';
+
+export type TipoFormaImpianto =
+  | 'filare'
+  | 'tendone'
+  | 'quinconce'
+  | 'quadro_rettangolo'
+  | 'vaso_libero'
+  | 'fusetto_antigrandine'
+  | 'siepe_superintensiva';
+
+export interface VoceDistintaMateriale {
+  codice: string;
+  materialeId?: string;
+  nome: string;
+  categoria: CategoriaSpesaTerreno;
+  quantita: number;
+  unita: UnitaMateriale;
+  costoUnitarioEuro: number;
+  costoTotaleEuro: number;
+  nota?: string;
+}
 
 export interface OstacoloEscluso {
   id: string;
@@ -498,7 +559,17 @@ export interface ProgettoImpiantoTerreno {
   id: string;
   terrenoId?: string;
   nome: string;
+  colturaImpianto?: ColturaImpianto;
+  presetId?: string;
+  etichettaPianta?: string;
   tipoForma: TipoFormaImpianto;
+  // Opzioni strutturali
+  haPalificazione?: boolean;
+  haReteAntigrandine?: boolean;
+  haIrrigazione?: boolean;
+  haShelter?: boolean;
+  superficieReteAntigrandineMq?: number;
+  distintaMateriali?: VoceDistintaMateriale[];
   // Perimetro principale (N vertici)
   verticiPerimetro: CoordinatePunto[];
   // Ostacoli e strade
@@ -534,6 +605,7 @@ export interface ProgettoImpiantoTerreno {
   scartoVitiPercentuale: number; // es. 3%
   vitiTotaliConScarto: number;
   filariDettaglio: SegmentoFilareCalcolato[];
+  caviTrasversaliTendone?: { p1: CoordinatePunto; p2: CoordinatePunto }[];
   costoTotaleStimatoEuro?: number;
   note?: string;
   dataCreazione: string;

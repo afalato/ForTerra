@@ -37,13 +37,20 @@ export const MappaCoordinatePicker: React.FC<MappaCoordinatePickerProps> = ({
   const [inRilevamentoGps, setInRilevamentoGps] = useState(false);
   const [erroreGps, setErroreGps] = useState<string | null>(null);
 
+  const initCoordsRef = useRef({ latIniziale, lngIniziale });
+  useEffect(() => {
+    initCoordsRef.current = { latIniziale, lngIniziale };
+  }, [latIniziale, lngIniziale]);
+
   useEffect(() => {
     if (isOpen) {
-      setLatSel(latIniziale || 40.85);
-      setLngSel(lngIniziale || 14.26);
-      setQuery('');
-      setRisultati([]);
-      setErroreGps(null);
+      queueMicrotask(() => {
+        setLatSel(latIniziale || 40.85);
+        setLngSel(lngIniziale || 14.26);
+        setQuery('');
+        setRisultati([]);
+        setErroreGps(null);
+      });
     }
   }, [isOpen, latIniziale, lngIniziale]);
 
@@ -60,18 +67,21 @@ export const MappaCoordinatePicker: React.FC<MappaCoordinatePickerProps> = ({
     const timer = setTimeout(() => {
       if (!containerRef.current || mapInstanceRef.current) return;
 
-      const defaultLat = latIniziale || 40.85;
-      const defaultLng = lngIniziale || 14.26;
-      const initialZoom = latIniziale && lngIniziale ? 14 : 9;
+      const { latIniziale: iLat, lngIniziale: iLng } = initCoordsRef.current;
+      const defaultLat = iLat || 40.85;
+      const defaultLng = iLng || 14.26;
+      const initialZoom = iLat && iLng ? 14 : 9;
 
       const map = L.map(containerRef.current, {
         center: [defaultLat, defaultLng],
         zoom: initialZoom,
         zoomControl: true,
+        maxZoom: 22,
       });
 
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
+        maxNativeZoom: 19,
+        maxZoom: 22,
         attribution: '&copy; OpenStreetMap contributors',
       }).addTo(map);
 

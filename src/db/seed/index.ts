@@ -10,6 +10,7 @@ import { SEED_PRODOTTI } from './prodotti';
 import { SEED_CICLI_TRATTAMENTO } from './cicliTrattamento';
 import { SEED_PREZZIARIO } from './prezziario';
 import { SEED_IMPOSTAZIONI } from './impostazioni';
+import { SEED_MATERIALI } from './materiali';
 import {
   DEMO_PROPRIETARIO,
   DEMO_CLIENTE_TERZO,
@@ -26,7 +27,7 @@ import {
   DEMO_RACCOLTI
 } from './aziendaDemo';
 
-export const VERSIONE_CATALOGO_ATTUALE = 3;
+export const VERSIONE_CATALOGO_ATTUALE = 4;
 
 /**
  * Logica di riconciliazione incrementale per tabelle di catalogo:
@@ -79,8 +80,9 @@ export async function eseguiSeedSistema(): Promise<void> {
   await riconciliaTabella(db.avversita, SEED_AVVERSITA);
   await riconciliaTabella(db.prodotti, SEED_PRODOTTI);
 
-  // Livello 2: Configurazioni, cicli e Prezziario Unico
+  // Livello 2: Configurazioni, cicli, materiali e Prezziario Unico
   await riconciliaTabella(db.cicliTrattamento, SEED_CICLI_TRATTAMENTO);
+  await riconciliaTabella(db.materialiCatalogo, SEED_MATERIALI);
   await riconciliaTabella(db.prezziario, SEED_PREZZIARIO);
   // Mantieni compatibilità tabella tariffe se aperta da vecchie query
   await riconciliaTabella(db.tariffe, SEED_PREZZIARIO);
@@ -243,6 +245,19 @@ export async function rimuoviAziendaDemo(): Promise<number> {
       count++;
     }
 
+    // Spese terreno e promemoria demo
+    const demoSpese = await db.speseTerreno.filter(s => s.isDemo).toArray();
+    for (const sp of demoSpese) {
+      await db.speseTerreno.delete(sp.id);
+      count++;
+    }
+
+    const demoPromemoria = await db.promemoria.filter(p => p.isDemo).toArray();
+    for (const pr of demoPromemoria) {
+      await db.promemoria.delete(pr.id);
+      count++;
+    }
+
     // Proprietari demo
     const demoProprietari = await db.proprietari.filter(p => p.isDemo).toArray();
     for (const p of demoProprietari) {
@@ -292,6 +307,10 @@ export async function inizializzaDatabaseSeNecessario(opzione?: 'demo' | 'zero',
         isSistema: true,
         modificataDallUtente: true
       });
+      const propIo = await db.proprietari.get('prop_azienda_io');
+      if (propIo) {
+        await db.proprietari.update('prop_azienda_io', { nome: nomeAzienda });
+      }
     }
 
     if (opzione === 'demo' || !opzione) {

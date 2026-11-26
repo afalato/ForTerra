@@ -76,13 +76,10 @@ export const CicloVitaleTimeline: React.FC<CicloVitaleTimelineProps> = ({
     giorniAllaRaccolta,
   } = cicloVitale;
 
-  // Fase selezionata per la consultazione (default: fase attuale in corso)
-  const [faseSelezionata, setFaseSelezionata] = useState<FaseFenologicaDef>(faseAttuale);
-
-  // Sincronizza la fase selezionata al cambio terreno o fase attuale
-  useEffect(() => {
-    setFaseSelezionata(faseAttuale);
-  }, [terreno.id, faseAttuale.id]);
+  // Fase selezionata dall'utente per consultazione (null => fase attuale in corso)
+  const [faseSelezionataId, setFaseSelezionataId] = useState<string | null>(null);
+  const faseSelezionata =
+    (faseSelezionataId ? fasi.find((f) => f.id === faseSelezionataId) : null) || faseAttuale;
   // Stato visibilità pannello fonti scientifiche
   const [mostraFonti, setMostraFonti] = useState(false);
 
@@ -124,6 +121,12 @@ export const CicloVitaleTimeline: React.FC<CicloVitaleTimelineProps> = ({
       ? 'Vite da vino'
       : terreno.colturaId === 'uliveto'
       ? 'Olivo da olio'
+      : terreno.colturaId === 'frutteto'
+      ? 'Frutteto'
+      : terreno.colturaId === 'agrumeto'
+      ? 'Agrumeto'
+      : terreno.colturaId === 'frutta_guscio'
+      ? 'Frutta a guscio'
       : terreno.colturaId;
 
   return (
@@ -312,11 +315,10 @@ export const CicloVitaleTimeline: React.FC<CicloVitaleTimelineProps> = ({
               />
             )}
 
-            {/* Griglia nodi responsive (7 colonne per olivo, 8 per vite) */}
+            {/* Griglia nodi responsive dinamica */}
             <div
-              className={`grid ${
-                fasi.length === 7 ? 'grid-cols-7' : 'grid-cols-8'
-              } gap-2 relative z-10`}
+              className="grid gap-2 relative z-10"
+              style={{ gridTemplateColumns: `repeat(${fasi.length}, minmax(0, 1fr))` }}
             >
               {fasi.map((fase, idx) => {
                 const isAttuale = idx === indiceAttuale;
@@ -329,7 +331,7 @@ export const CicloVitaleTimeline: React.FC<CicloVitaleTimelineProps> = ({
                     key={fase.id}
                     ref={isAttuale ? activeNodeRef : undefined}
                     type="button"
-                    onClick={() => setFaseSelezionata(fase)}
+                    onClick={() => setFaseSelezionataId(fase.id)}
                     className={`flex flex-col items-center text-center p-2 rounded-xl transition-all group cursor-pointer focus:outline-none ${
                       isAttuale
                         ? 'bg-[#244235]/8 border-2 border-[#244235]/40 shadow-xs'
@@ -429,7 +431,7 @@ export const CicloVitaleTimeline: React.FC<CicloVitaleTimelineProps> = ({
             <div className="flex items-center gap-2 self-start sm:self-auto">
               <button
                 type="button"
-                onClick={() => setFaseSelezionata(faseAttuale)}
+                onClick={() => setFaseSelezionataId(null)}
                 className="text-xs font-semibold text-stone-600 hover:text-stone-900 flex items-center gap-1 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />

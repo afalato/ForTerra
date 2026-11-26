@@ -1,6 +1,44 @@
 import { Terreno } from './types';
 import { getMeteoCache, salvaMeteoCache } from '../db/queries';
 
+/**
+ * Restituisce data (`YYYY-MM-DD`) e data+ora (`YYYY-MM-DDTHH`) nel fuso Europe/Rome,
+ * allineati alle serie orarie e giornaliere Open-Meteo richieste con `timezone=Europe%2FRome`.
+ */
+export function getRomeDateAndHourIso(now: Date = new Date()): {
+  oggiRome: string;
+  adessoHourRome: string;
+} {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Rome',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(now);
+
+    const map = new Map(parts.map((p) => [p.type, p.value]));
+    const year = map.get('year') || String(now.getFullYear());
+    const month = map.get('month') || String(now.getMonth() + 1).padStart(2, '0');
+    const day = map.get('day') || String(now.getDate()).padStart(2, '0');
+    let hour = map.get('hour') || String(now.getHours()).padStart(2, '0');
+    if (hour === '24') hour = '00';
+    const oggiRome = `${year}-${month}-${day}`;
+    return {
+      oggiRome,
+      adessoHourRome: `${oggiRome}T${hour}`,
+    };
+  } catch {
+    const iso = now.toISOString();
+    return {
+      oggiRome: iso.slice(0, 10),
+      adessoHourRome: iso.slice(0, 13),
+    };
+  }
+}
+
 export interface ComuneSearchResult {
   id: number;
   nome: string;
@@ -168,11 +206,13 @@ function elaboraMeteoAgronomico(
   }
   pioggiaUltimi7ggMm = Number(pioggiaUltimi7ggMm.toFixed(1));
 
+  const { oggiRome, adessoHourRome } = getRomeDateAndHourIso();
+
   // Calcolo pioggia caduta dall'ultimo trattamento
   let pioggiaDallUltimoTrattamentoMm = 0;
   if (dataUltimoTrattamento && Array.isArray(daily.time) && Array.isArray(daily.precipitation_sum)) {
     for (let i = 0; i < daily.time.length; i++) {
-      if (daily.time[i] >= dataUltimoTrattamento && daily.time[i] <= new Date().toISOString().split('T')[0]) {
+      if (daily.time[i] >= dataUltimoTrattamento && daily.time[i] <= oggiRome) {
         pioggiaDallUltimoTrattamentoMm += daily.precipitation_sum[i] || 0;
       }
     }
@@ -246,8 +286,7 @@ function elaboraMeteoAgronomico(
       previsioneOrariaPerData[dataStr].push(item);
     }
 
-    const adessoIso = new Date().toISOString().slice(0, 13);
-    const startIndex = Math.max(0, hourly.time.findIndex((t: string) => t >= adessoIso));
+    const startIndex = Math.max(0, hourly.time.findIndex((t: string) => t >= adessoHourRome));
 
     for (let i = startIndex; i < Math.min(hourly.time.length, startIndex + 24); i++) {
       const timeIso = hourly.time[i];

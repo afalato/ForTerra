@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { Campagna, Terreno, VarietaColturale } from './types';
 
@@ -152,9 +153,201 @@ export const FASI_OLIVO: FaseFenologicaDef[] = [
   },
 ];
 
-function giornoDellAnno(data: Date): number {
-  const inizio = new Date(data.getFullYear(), 0, 0);
-  return Math.floor((data.getTime() - inizio.getTime()) / (1000 * 60 * 60 * 24));
+export const FASI_FRUTTETO: FaseFenologicaDef[] = [
+  {
+    id: 'riposo_frutteto',
+    nome: 'Riposo invernale e potatura secca',
+    periodoMese: 'Dic–Feb',
+    giornoAnnoInizioBase: 1,
+    giornoAnnoFineBase: 60,
+    operazioniTipiche: 'Potatura secca di produzione, eliminazione rami colpiti da cancri, trattamenti rameici a gemma chiusa.',
+    attenzioneTecnica: 'Su pesco e drupacee intervenire prima del rigonfiamento gemme per contenere la bolla.',
+  },
+  {
+    id: 'bottoni_fiorali',
+    nome: 'Rottura gemme e bottoni fiorali',
+    periodoMese: 'Mar–Apr',
+    giornoAnnoInizioBase: 61,
+    giornoAnnoFineBase: 95,
+    operazioniTipiche: 'Concimazione di ripresa, apertura impianti irrigui, stesura reti antigrandine post-impollinazione.',
+    attenzioneTecnica: 'Massima attenzione a gelate tardive e infezioni precoci di ticchiolatura e monilia.',
+  },
+  {
+    id: 'fioritura_frutteto',
+    nome: 'Fioritura',
+    periodoMese: 'Apr',
+    giornoAnnoInizioBase: 96,
+    giornoAnnoFineBase: 120,
+    operazioniTipiche: 'Tutela pronubi e insetti impollinatori, nessun trattamento insetticida.',
+    attenzioneTecnica: 'Piogge persistenti in fioritura aumentano drasticamente il rischio di monilia su drupacee.',
+  },
+  {
+    id: 'allegagione_diradamento',
+    nome: 'Scamiciatura, allegagione e diradamento',
+    periodoMese: 'Mag–Giu',
+    giornoAnnoInizioBase: 121,
+    giornoAnnoFineBase: 165,
+    operazioniTipiche: 'Diradamento manuale o meccanico dei frutticini, posizionamento trappole carpocapsa/cydia/cimice.',
+    attenzioneTecnica: 'Un diradamento tempestivo migliora pezzatura, colore e riduce l’alternanza di produzione.',
+  },
+  {
+    id: 'accrescimento_frutti',
+    nome: 'Accrescimento frutti ed invaiatura',
+    periodoMese: 'Giu–Lug',
+    giornoAnnoInizioBase: 166,
+    giornoAnnoFineBase: 215,
+    operazioniTipiche: 'Potatura verde/sfemminellatura, gestione irrigua controllata, monitoraggio cimice asiatica e afidi.',
+    attenzioneTecnica: 'Mantenere asciutti i colletti e adeguato arieggiamento della chioma.',
+  },
+  {
+    id: 'maturazione_frutteto',
+    nome: 'Maturazione e raccolta scalare',
+    periodoMese: 'Lug–Ott',
+    giornoAnnoInizioBase: 216,
+    giornoAnnoFineBase: 295,
+    operazioniTipiche: 'Stacco scalare per calibro e gradi °Brix, gestione bins e conferimento/cella frigo.',
+    attenzioneTecnica: 'Rispettare scrupolosamente il tempo di carenza di ciascun formulato per ogni stacco.',
+  },
+  {
+    id: 'caduta_foglie_frutteto',
+    nome: 'Post-raccolta e caduta foglie',
+    periodoMese: 'Ott–Dic',
+    giornoAnnoInizioBase: 296,
+    giornoAnnoFineBase: 366,
+    operazioniTipiche: 'Chiusura reti antigrandine, trinciatura foglie/residui, trattamento rameico alla caduta foglie.',
+    attenzioneTecnica: 'La protezione sulle cicatrici fogliari riduce le infezioni batteriche e fungine invernali.',
+  },
+];
+
+export const FASI_AGRUMETO: FaseFenologicaDef[] = [
+  {
+    id: 'riposo_raccolta_tardiva',
+    nome: 'Riposo invernale e raccolta agrumi',
+    periodoMese: 'Dic–Feb',
+    giornoAnnoInizioBase: 1,
+    giornoAnnoFineBase: 65,
+    operazioniTipiche: 'Raccolta arance e limoni invernali, controllo ristagni idrici e danni da freddo.',
+    attenzioneTecnica: 'Evitare lavorazioni profonde che danneggiano l’apparato radicale superficiale.',
+  },
+  {
+    id: 'ripresa_potatura_agrumi',
+    nome: 'Ripresa vegetativa e potatura',
+    periodoMese: 'Mar–Apr',
+    giornoAnnoInizioBase: 66,
+    giornoAnnoFineBase: 105,
+    operazioniTipiche: 'Potatura di sfoltimento chioma, concimazione primaverile e verifica microirrigatori.',
+    attenzioneTecnica: 'Su limoni proteggere i tagli grossi con mastice o rame contro il malsecco.',
+  },
+  {
+    id: 'zagara_fioritura',
+    nome: 'Zagara (Fioritura)',
+    periodoMese: 'Apr–Mag',
+    giornoAnnoInizioBase: 106,
+    giornoAnnoFineBase: 145,
+    operazioniTipiche: 'Tutela api durante l’intensa fioritura, controllo afidi sui nuovi germogli.',
+    attenzioneTecnica: 'Sbalzi idrici durante la zagara favoriscono la cascola dei fiorellini.',
+  },
+  {
+    id: 'allegagione_cascola',
+    nome: 'Allegagione e cascola fisiologica',
+    periodoMese: 'Giu–Lug',
+    giornoAnnoInizioBase: 146,
+    giornoAnnoFineBase: 205,
+    operazioniTipiche: 'Avvio turni irrigui regolari, monitoraggio cocciniglie e ragnetto rosso.',
+    attenzioneTecnica: 'L’olio bianco minerale va applicato nelle ore fresche con piante ben idratate.',
+  },
+  {
+    id: 'ingrossamento_agrumi',
+    nome: 'Ingrossamento e cambio colore',
+    periodoMese: 'Ago–Ott',
+    giornoAnnoInizioBase: 206,
+    giornoAnnoFineBase: 295,
+    operazioniTipiche: 'Monitoraggio mosca mediterranea della frutta con trappole, sfalcio interfila.',
+    attenzioneTecnica: 'Attenzione alle piogge autunnali su frutti in maturazione per prevenire marciumi.',
+  },
+  {
+    id: 'raccolta_agrumi',
+    nome: 'Maturazione e raccolta',
+    periodoMese: 'Nov–Dic',
+    giornoAnnoInizioBase: 296,
+    giornoAnnoFineBase: 366,
+    operazioniTipiche: 'Raccolta con forbici a punta arrotondata per evitare lesioni all’epicarpo.',
+    attenzioneTecnica: 'Rispettare tempi di carenza e condizioni asciutte alla raccolta.',
+  },
+];
+
+export const FASI_FRUTTA_GUSCIO: FaseFenologicaDef[] = [
+  {
+    id: 'riposo_guscio',
+    nome: 'Riposo invernale e fioritura precoce',
+    periodoMese: 'Dic–Feb',
+    giornoAnnoInizioBase: 1,
+    giornoAnnoFineBase: 60,
+    operazioniTipiche: 'Potatura secca, spollonatura basale (nocciolo), trinciatura residui di potatura.',
+    attenzioneTecnica: 'Mandorlo e nocciolo fioriscono precocemente: attenzione ai ritorni di freddo.',
+  },
+  {
+    id: 'germogliamento_guscio',
+    nome: 'Germogliamento e sviluppo chioma',
+    periodoMese: 'Mar–Apr',
+    giornoAnnoInizioBase: 61,
+    giornoAnnoFineBase: 120,
+    operazioniTipiche: 'Concimazione azotata frazionata, controllo monilia (mandorlo) e afidi.',
+    attenzioneTecnica: 'Livellamento e preparazione del cotico erboso per la futura raccolta a terra.',
+  },
+  {
+    id: 'allegagione_indurimento_guscio',
+    nome: 'Allegagione e riempimento seme',
+    periodoMese: 'Mag–Lug',
+    giornoAnnoInizioBase: 121,
+    giornoAnnoFineBase: 205,
+    operazioniTipiche: 'Spollonatura estiva nocciolo, monitoraggio cimice asiatica e balanino.',
+    attenzioneTecnica: 'Le punture di cimice nella fase di seme lattiginoso causano cimiciato e cascola.',
+  },
+  {
+    id: 'maturazione_raccolta_guscio',
+    nome: 'Deiscenza mallo e raccolta',
+    periodoMese: 'Ago–Ott',
+    giornoAnnoInizioBase: 206,
+    giornoAnnoFineBase: 295,
+    operazioniTipiche: 'Trinciatura bassa prima della cascola, raccolta meccanica/manuale ed essiccazione rapida.',
+    attenzioneTecnica: 'Essiccare sotto il 6% di umidità (nocciole/mandorle) per evitare muffe e micotossine.',
+  },
+  {
+    id: 'post_raccolta_guscio',
+    nome: 'Caduta foglie e riposo',
+    periodoMese: 'Nov–Dic',
+    giornoAnnoInizioBase: 296,
+    giornoAnnoFineBase: 366,
+    operazioniTipiche: 'Concimazione fosfo-potassica/organica autunnale, pulizia scoli.',
+    attenzioneTecnica: 'Interrare o trinciare i ricci/malli infetti per ridurre l’inoculo primaverile.',
+  },
+];
+
+/**
+ * Calcola il giorno dell'anno (1-366) in modo immuni ai cambi dell'ora legale (DST).
+ */
+export function giornoDellAnno(data: Date): number {
+  const utcData = Date.UTC(data.getFullYear(), data.getMonth(), data.getDate());
+  const utcInizio = Date.UTC(data.getFullYear(), 0, 0);
+  return Math.floor((utcData - utcInizio) / 86400000);
+}
+
+export function getFasiPerColtura(colturaId: string): FaseFenologicaDef[] | null {
+  switch (colturaId) {
+    case 'vigneto':
+      return FASI_VITE;
+    case 'uliveto':
+      return FASI_OLIVO;
+    case 'frutteto':
+      return FASI_FRUTTETO;
+    case 'agrumeto':
+      return FASI_AGRUMETO;
+    case 'frutta_guscio':
+      return FASI_FRUTTA_GUSCIO;
+    default:
+      return null;
+  }
 }
 
 export function calcolaStatoCicloVitale(params: {
@@ -164,12 +357,7 @@ export function calcolaStatoCicloVitale(params: {
   dataRiferimento?: Date;
 }) {
   const { terreno, varieta, campagna, dataRiferimento = new Date() } = params;
-  const fasi =
-    terreno.colturaId === 'vigneto'
-      ? FASI_VITE
-      : terreno.colturaId === 'uliveto'
-      ? FASI_OLIVO
-      : null;
+  const fasi = getFasiPerColtura(terreno.colturaId);
 
   if (!fasi) return null;
 
@@ -210,7 +398,6 @@ export function calcolaStatoCicloVitale(params: {
   }
   const faseAttuale = fasi[indiceAttuale];
 
-  // Percentuale avanzamento ciclo nell'annata (0 - 100%)
   const percentualeAnno = Math.min(100, Math.max(0, Math.round((doyNormalizzato / 365) * 100)));
 
   // Stima finestra raccolta prevista nell'anno corrente
@@ -221,7 +408,15 @@ export function calcolaStatoCicloVitale(params: {
       const ggMat = varieta?.giorniInvaiaturaMaturazione ?? 42;
       dataRaccoltaStimata = format(addDays(parseISO(invaiaturaOsservata.dataOsservata), ggMat), 'yyyy-MM-dd');
     } else {
-      const faseRaccolta = fasi[fasi.length - (terreno.colturaId === 'vigneto' ? 2 : 1)];
+      const raccoltaMap: Record<string, number> = {
+        vigneto: fasi.length - 2,
+        uliveto: fasi.length - 1,
+        frutteto: fasi.length - 2,
+        agrumeto: fasi.length - 1,
+        frutta_guscio: fasi.length - 2,
+      };
+      const idxRaccolta = Math.max(0, raccoltaMap[terreno.colturaId] ?? fasi.length - 1);
+      const faseRaccolta = fasi[idxRaccolta];
       const inizioAnno = new Date(dataRiferimento.getFullYear(), 0, 1);
       dataRaccoltaStimata = format(
         addDays(inizioAnno, faseRaccolta.giornoAnnoInizioBase + scostamentoGiorni + 10),

@@ -1,5 +1,7 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { VoceDistintaMateriale } from '../domain/types';
 
 export interface ReportDatiAzienda {
   nome: string;
@@ -28,6 +30,19 @@ export interface VoceLavoroPdfV2 {
   note?: string;
 }
 
+const DISCLAIMER_PAN =
+  "Dichiarazione & Esclusione di Responsabilita: Il presente registro e compilato dall'azienda agricola ad esclusivo uso gestionale e di autocontrollo. I dati dei formulati commerciali fanno esclusivo riferimento all'etichetta ministeriale autorizzata e alle registrazioni dell'utilizzatore. ForTerra (AGPLv3) non fornisce prescrizioni agronomiche.";
+
+function disegnaFooterWrappato(doc: jsPDF, testo: string): void {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  doc.setFontSize(6.5);
+  doc.setFont('helvetica', 'italic');
+  doc.setTextColor(120, 113, 108);
+  const righe = doc.splitTextToSize(testo, pageWidth - 28);
+  doc.text(righe, 14, pageHeight - 13);
+}
+
 export function generaPdfRendicontoLavori(params: {
   azienda: ReportDatiAzienda;
   titoloReport: string;
@@ -44,15 +59,14 @@ export function generaPdfRendicontoLavori(params: {
   const { azienda, titoloReport, sottotitoloFiltri, opzioni, voci, totali } = params;
   const doc = new jsPDF({ orientation: 'portrait' });
 
-  // Intestazione sobria
   doc.setFontSize(16);
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(28, 25, 23); // stone-900
+  doc.setTextColor(28, 25, 23);
   doc.text(azienda.nome || 'ForTerra - Gestione Agricola', 14, 18);
 
   doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(87, 83, 78); // stone-600
+  doc.setTextColor(87, 83, 78);
   let y = 23;
   if (azienda.indirizzo) {
     doc.text(azienda.indirizzo, 14, y);
@@ -63,23 +77,23 @@ export function generaPdfRendicontoLavori(params: {
     y += 5;
   }
 
-  // Titolo rendiconto
   y += 4;
   doc.setFontSize(13);
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(36, 66, 53); // oliva profondo #244235
+  doc.setTextColor(36, 66, 53);
   doc.text(titoloReport, 14, y);
 
   y += 5;
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(87, 83, 78);
-  doc.text(sottotitoloFiltri, 14, y);
+  const filtriRighe = doc.splitTextToSize(sottotitoloFiltri, 182);
+  doc.text(filtriRighe, 14, y);
+  y += Math.max(1, filtriRighe.length) * 4;
 
-  // Riquadro riassuntivo pulito
-  y += 5;
-  doc.setFillColor(245, 244, 239); // pietra #F5F4EF
-  doc.setDrawColor(214, 211, 201); // #D6D3C9
+  y += 2;
+  doc.setFillColor(245, 244, 239);
+  doc.setDrawColor(214, 211, 201);
   doc.roundedRect(14, y, 182, 14, 1.5, 1.5, 'FD');
 
   doc.setFontSize(9.5);
@@ -92,7 +106,6 @@ export function generaPdfRendicontoLavori(params: {
     doc.text(`Importo complessivo: ${totali.importoTotaleEuro.toFixed(2)} €`, 125, y + 9);
   }
 
-  // Definizione dinamica delle colonne
   const headers: string[] = ['Data', 'Terreno / Committente', 'Lavorazione'];
   if (opzioni.mostraNoteStrumenti) headers.push('Mezzo');
   if (opzioni.mostraNomiOperatori) headers.push('Operatori');
@@ -112,11 +125,12 @@ export function generaPdfRendicontoLavori(params: {
 
   autoTable(doc, {
     startY: y + 19,
+    margin: { bottom: 20 },
     head: [headers],
     body: rows,
     theme: 'plain',
     headStyles: {
-      fillColor: [36, 66, 53], // #244235
+      fillColor: [36, 66, 53],
       textColor: [255, 255, 255],
       fontStyle: 'bold',
       fontSize: 8.5
@@ -132,15 +146,7 @@ export function generaPdfRendicontoLavori(params: {
       fillColor: [250, 249, 246]
     },
     didDrawPage: () => {
-      const pageHeight = doc.internal.pageSize.getHeight();
-      doc.setFontSize(6.5);
-      doc.setFont('helvetica', 'italic');
-      doc.setTextColor(120, 113, 108);
-      doc.text(
-        'Dichiarazione & Esclusione di Responsabilità: Il presente registro è compilato dall\'azienda agricola ad esclusivo uso gestionale e di autocontrollo. I dati dei formulati commerciali fanno esclusivo riferimento all\'etichetta ministeriale autorizzata dal Ministero della Salute e alle registrazioni dell\'utilizzatore. ForTerra non fornisce prescrizioni o consulenze agronomiche e declina ogni responsabilità per l\'impiego dei prodotti.',
-        14,
-        pageHeight - 6
-      );
+      disegnaFooterWrappato(doc, DISCLAIMER_PAN);
     }
   });
 
@@ -170,7 +176,6 @@ export function generaPdfQuadernoCampagna(params: {
   const { azienda, anno, trattamenti } = params;
   const doc = new jsPDF({ orientation: 'landscape' });
 
-  // Testata ufficiale PAN
   doc.setFontSize(15);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(36, 66, 53);
@@ -181,12 +186,20 @@ export function generaPdfQuadernoCampagna(params: {
   doc.setTextColor(87, 83, 78);
   doc.text(`Quaderno di Campagna — Annata Agraria ${anno} (D.Lgs. 150/2012 - Piano di Azione Nazionale PAN)`, 14, 22);
 
-  let y = 28;
+  const y = 28;
   doc.setFontSize(9);
   doc.setTextColor(28, 25, 23);
   doc.text(`Azienda: ${azienda.nome || '-'}`, 14, y);
-  if (azienda.pIva) doc.text(`C.F. / P.IVA: ${azienda.pIva}`, 120, y);
+  if (azienda.pIva) doc.text(`C.F. / P.IVA: ${azienda.pIva}`, 115, y);
   if (azienda.patentinoFito) doc.text(`Patentino Fitosanitario: ${azienda.patentinoFito}`, 200, y);
+
+  let startTableY = y + 6;
+  if (azienda.indirizzo) {
+    doc.setFontSize(8.5);
+    doc.setTextColor(87, 83, 78);
+    doc.text(`Sede: ${azienda.indirizzo}`, 14, y + 5);
+    startTableY = y + 10;
+  }
 
   const rows = trattamenti.map((t) => [
     t.data,
@@ -201,7 +214,8 @@ export function generaPdfQuadernoCampagna(params: {
   ]);
 
   autoTable(doc, {
-    startY: y + 6,
+    startY: startTableY,
+    margin: { bottom: 20 },
     head: [[
       'Data',
       'Appezzamento',
@@ -232,15 +246,7 @@ export function generaPdfQuadernoCampagna(params: {
       fillColor: [250, 249, 246]
     },
     didDrawPage: () => {
-      const pageHeight = doc.internal.pageSize.getHeight();
-      doc.setFontSize(6.5);
-      doc.setFont('helvetica', 'italic');
-      doc.setTextColor(120, 113, 108);
-      doc.text(
-        'Dichiarazione & Esclusione di Responsabilità: Il presente registro è compilato dall\'azienda agricola ad esclusivo uso gestionale e di autocontrollo. I dati dei formulati commerciali fanno esclusivo riferimento all\'etichetta ministeriale autorizzata dal Ministero della Salute e alle registrazioni dell\'utilizzatore. ForTerra non fornisce prescrizioni o consulenze agronomiche e declina ogni responsabilità per l\'impiego dei prodotti.',
-        14,
-        pageHeight - 6
-      );
+      disegnaFooterWrappato(doc, DISCLAIMER_PAN);
     }
   });
 
@@ -310,6 +316,9 @@ export interface ProgettoPdfDati {
   aziendaNome: string;
   nomeProgetto: string;
   nomeTerreno?: string;
+  colturaLabel?: string;
+  etichettaPianta?: string;
+  haPalificazione?: boolean;
   data: string;
   tipoForma: string;
   superficieLordaHa: number;
@@ -330,7 +339,9 @@ export interface ProgettoPdfDati {
   metriFiloTotali: number;
   kgFiloStimati: number;
   metriAlaGocciolanteTotali: number;
+  superficieReteAntigrandineMq?: number;
   costoTotaleStimatoEuro?: number;
+  distintaMateriali?: VoceDistintaMateriale[];
   filariDettaglio: Array<{
     numero: number;
     sub?: string;
@@ -342,11 +353,12 @@ export interface ProgettoPdfDati {
 
 export function generaPdfProgettoImpianto(dati: ProgettoPdfDati): void {
   const doc = new jsPDF({ orientation: 'portrait' });
+  const etichettaPianta = dati.etichettaPianta || 'Piante / Ceppi';
+  const conPalificazione = dati.haPalificazione ?? dati.numeroPaliTestata > 0;
 
-  // Intestazione
   doc.setFontSize(16);
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(36, 66, 53); // #244235 verde bosco
+  doc.setTextColor(36, 66, 53);
   doc.text(dati.aziendaNome || 'ForTerra - Gestione Agronomica', 14, 18);
 
   doc.setFontSize(13);
@@ -357,47 +369,74 @@ export function generaPdfProgettoImpianto(dati: ProgettoPdfDati): void {
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(87, 83, 78);
   const dataStampa = new Date().toLocaleDateString('it-IT');
-  doc.text(`Data calcolo: ${dataStampa} | Appezzamento: ${dati.nomeTerreno || 'Nuovo Terreno'}`, 14, 32);
+  const colturaInfo = dati.colturaLabel ? ` | Coltura: ${dati.colturaLabel}` : '';
+  doc.text(
+    `Data calcolo: ${dataStampa} | Appezzamento: ${dati.nomeTerreno || 'Nuovo Terreno'}${colturaInfo}`,
+    14,
+    32
+  );
 
-  // Linea separatrice
   doc.setDrawColor(214, 211, 209);
   doc.line(14, 35, 196, 35);
 
-  // Quadro sinottico riepilogativo
-  autoTable(doc, {
-    startY: 38,
-    theme: 'grid',
-    head: [['Parametro Agronomico', 'Valore', 'Parametro Tecnico', 'Valore']],
-    body: [
-      [
-        'Forma di Allevamento', dati.tipoForma.toUpperCase(),
-        'Superficie Netta Vitata', `${dati.superficieNettaVitataHa} ha (${dati.superficieLordaHa} lorda)`
-      ],
-      [
-        'Sesto d\'Impianto', `${dati.distanzaInterfilaM.toFixed(2)} m x ${dati.distanzaFilaM.toFixed(2)} m`,
-        'Orientamento Filari', `${dati.angoloGradi}°`
-      ],
-      [
-        'Totale Filari / Tronconi', `${dati.numeroFilariTotali}`,
-        'Sviluppo Lineare Filari', `${dati.metriLineariFilariTotali.toLocaleString('it-IT')} m`
-      ],
-      [
-        'Barbatelle Nette', `${dati.numeroVitiTotali.toLocaleString('it-IT')} ceppi`,
-        `Fabbisogno con Scarto (+${dati.scartoVitiPercentuale}%)`, `${dati.vitiTotaliConScarto.toLocaleString('it-IT')} barbatelle`
-      ],
+  const sinotticoBody: string[][] = [
+    [
+      'Sistema di Allevamento', dati.tipoForma.replace(/_/g, ' ').toUpperCase(),
+      'Superficie Netta Utile', `${dati.superficieNettaVitataHa} ha (${dati.superficieLordaHa} lorda)`
+    ],
+    [
+      'Sesto d\'Impianto', `${dati.distanzaInterfilaM.toFixed(2)} m × ${dati.distanzaFilaM.toFixed(2)} m`,
+      'Orientamento File', `${dati.angoloGradi}°`
+    ],
+    [
+      'Totale File / Tronconi', `${dati.numeroFilariTotali}`,
+      'Sviluppo Lineare File', `${dati.metriLineariFilariTotali.toLocaleString('it-IT')} m`
+    ],
+    [
+      `${etichettaPianta} Nette`, `${dati.numeroVitiTotali.toLocaleString('it-IT')} pz`,
+      `Fabbisogno con Scarto (+${dati.scartoVitiPercentuale}%)`, `${dati.vitiTotaliConScarto.toLocaleString('it-IT')} pz`
+    ],
+  ];
+
+  if (conPalificazione) {
+    sinotticoBody.push(
       [
         'Pali di Testata', `${dati.numeroPaliTestata} pz`,
         'Pali Intermedi', `${dati.numeroPaliIntermedi} pz`
       ],
       [
         'Ancoraggi / Eliche', `${dati.numeroAncoraggi} pz`,
-        'Filo Contenimento & Banchina', `${dati.metriFiloTotali.toLocaleString('it-IT')} m (~${dati.kgFiloStimati} kg)`
-      ],
-      [
-        'Ala Gocciolante', `${dati.metriAlaGocciolanteTotali.toLocaleString('it-IT')} m`,
-        'Costo Stimato Materiali', dati.costoTotaleStimatoEuro ? `€ ${dati.costoTotaleStimatoEuro.toLocaleString('it-IT', { minimumFractionDigits: 2 })}` : 'N.D.'
+        'Filo / Cavi', `${dati.metriFiloTotali.toLocaleString('it-IT')} m (~${dati.kgFiloStimati} kg)`
       ]
-    ],
+    );
+  }
+
+  sinotticoBody.push([
+    'Irrigazione / Ala Goccia',
+    dati.metriAlaGocciolanteTotali > 0 ? `${dati.metriAlaGocciolanteTotali.toLocaleString('it-IT')} m` : 'Non prevista',
+    dati.superficieReteAntigrandineMq && dati.superficieReteAntigrandineMq > 0
+      ? 'Rete Antigrandine'
+      : 'Costo Stimato Materiali',
+    dati.superficieReteAntigrandineMq && dati.superficieReteAntigrandineMq > 0
+      ? `${dati.superficieReteAntigrandineMq.toLocaleString('it-IT')} mq`
+      : (dati.costoTotaleStimatoEuro ? `€ ${dati.costoTotaleStimatoEuro.toLocaleString('it-IT', { minimumFractionDigits: 2 })}` : 'N.D.')
+  ]);
+
+  if (dati.superficieReteAntigrandineMq && dati.superficieReteAntigrandineMq > 0) {
+    sinotticoBody.push([
+      'Costo Stimato Materiali',
+      dati.costoTotaleStimatoEuro ? `€ ${dati.costoTotaleStimatoEuro.toLocaleString('it-IT', { minimumFractionDigits: 2 })}` : 'N.D.',
+      'Superficie Tare / Strade',
+      `${dati.superficieOstacoliHa} ha`
+    ]);
+  }
+
+  autoTable(doc, {
+    startY: 38,
+    margin: { bottom: 20 },
+    theme: 'grid',
+    head: [['Parametro Agronomico', 'Valore', 'Parametro Tecnico', 'Valore']],
+    body: sinotticoBody,
     headStyles: {
       fillColor: [36, 66, 53],
       textColor: [255, 255, 255],
@@ -411,29 +450,82 @@ export function generaPdfProgettoImpianto(dati: ProgettoPdfDati): void {
     styles: { cellPadding: 2 }
   });
 
-  const finalY = (doc as any).lastAutoTable?.finalY || 100;
+  let nextY = ((doc as any).lastAutoTable?.finalY || 100) + 8;
 
-  // Tabella Dettagliata Filare per Filare (Squadro in campo)
+  // Distinta Materiali & Costi (BOM dal Catalogo Aziendale)
+  if (dati.distintaMateriali && dati.distintaMateriali.length > 0) {
+    doc.setFontSize(11);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(36, 66, 53);
+    doc.text('Distinta Base Materiali e Preventivo Stimato', 14, nextY);
+
+    autoTable(doc, {
+      startY: nextY + 3,
+      margin: { bottom: 20 },
+      theme: 'striped',
+      head: [['Materiale / Voce', 'Quantità', 'Unità', 'Prezzo Unit.', 'Totale']],
+      body: dati.distintaMateriali.map((m) => [
+        m.nota ? `${m.nome}\n(${m.nota})` : m.nome,
+        m.quantita.toLocaleString('it-IT'),
+        m.unita,
+        `€ ${m.costoUnitarioEuro.toFixed(2)}`,
+        `€ ${m.costoTotaleEuro.toLocaleString('it-IT', { minimumFractionDigits: 2 })}`
+      ]),
+      headStyles: {
+        fillColor: [36, 66, 53],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 8
+      },
+      bodyStyles: {
+        fontSize: 7.8,
+        textColor: [28, 25, 23]
+      },
+      styles: { cellPadding: 2 }
+    });
+
+    nextY = ((doc as any).lastAutoTable?.finalY || nextY + 30) + 8;
+  }
+
+  if (nextY > doc.internal.pageSize.getHeight() - 35) {
+    doc.addPage();
+    nextY = 18;
+  }
+
   doc.setFontSize(11);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(36, 66, 53);
-  doc.text('Tabella di Picchettamento e Squadro Filare per Filare', 14, finalY + 8);
+  doc.text('Tabella di Picchettamento e Squadro Fila per Fila', 14, nextY);
 
-  const righeFilari = dati.filariDettaglio.map((f) => [
-    `Filare #${f.numero}${f.sub ? ` (${f.sub})` : ''}`,
-    `${f.lunghezzaM.toFixed(1)} m`,
-    `${f.numeroViti} viti`,
-    `${f.numeroPaliIntermedi} pali`,
-    '2 testate + 2 ancore'
-  ]);
+  const headFilari = conPalificazione
+    ? [['Identificativo Fila', 'Lunghezza Reale', etichettaPianta, 'Pali Intermedi', 'Testate & Ancoraggi']]
+    : [['Identificativo Fila', 'Lunghezza Reale', etichettaPianta, 'Note / Tutori']];
+
+  const righeFilari = dati.filariDettaglio.map((f) =>
+    conPalificazione
+      ? [
+          `Fila #${f.numero}${f.sub ? ` (${f.sub})` : ''}`,
+          `${f.lunghezzaM.toFixed(1)} m`,
+          `${f.numeroViti} pz`,
+          `${f.numeroPaliIntermedi} pali`,
+          '2 testate + 2 ancore'
+        ]
+      : [
+          `Fila #${f.numero}${f.sub ? ` (${f.sub})` : ''}`,
+          `${f.lunghezzaM.toFixed(1)} m`,
+          `${f.numeroViti} pz`,
+          'Senza palificazione'
+        ]
+  );
 
   autoTable(doc, {
-    startY: finalY + 12,
+    startY: nextY + 4,
+    margin: { bottom: 20 },
     theme: 'striped',
-    head: [['Identificativo Filare', 'Lunghezza Reale', 'Ceppi / Viti', 'Pali Intermedi', 'Testate & Ancoraggi']],
+    head: headFilari,
     body: righeFilari,
     headStyles: {
-      fillColor: [68, 64, 60], // stone-700
+      fillColor: [68, 64, 60],
       textColor: [255, 255, 255],
       fontStyle: 'bold',
       fontSize: 8
@@ -445,7 +537,6 @@ export function generaPdfProgettoImpianto(dati: ProgettoPdfDati): void {
     styles: { cellPadding: 2 }
   });
 
-  // Footer di certificazione
   const pageCount = doc.getNumberOfPages();
   for (let i = 1; i <= pageCount; i++) {
     doc.setPage(i);
@@ -453,7 +544,7 @@ export function generaPdfProgettoImpianto(dati: ProgettoPdfDati): void {
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(120, 113, 108);
     doc.text(
-      `ForTerra v2.1 — Software Agronomico Locale — Pagina ${i} di ${pageCount}`,
+      `ForTerra v2.1 (GNU AGPLv3) — Software Agronomico Locale — Pagina ${i} di ${pageCount}`,
       14,
       doc.internal.pageSize.height - 8
     );

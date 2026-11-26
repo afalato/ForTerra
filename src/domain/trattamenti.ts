@@ -62,6 +62,7 @@ export function espandiCicloTrattamento(
       dataFatto: dataPasso,
       tipo: 'fitosanitario',
       prodottoId: passo.prodottoSeedId,
+      dose: passo.doseConsigliata || undefined,
       avversitaIds: passo.avversitaSeedId ? [passo.avversitaSeedId] : [],
       terrenoId,
       campagnaId,

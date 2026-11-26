@@ -97,6 +97,12 @@ export function calcolaValoreDaPrezziario(input: CalcolaValoreInput): CalcolaVal
       dettaglio = `Cantiere ${durataCantiere === 1 ? '1 gg' : '½ gg'} (${quotaCantiere} €) + ${superficieHa} ha × ${voce.importoPerEttaro} €/ha`;
       break;
     }
+
+    case 'forfettario': {
+      prezzoBase = voce.importoGiornata;
+      dettaglio = `Forfait (${voce.importoGiornata} €)`;
+      break;
+    }
   }
 
   // Eventuale variazione cliente conto terzi
@@ -282,7 +288,7 @@ export function elaboraEstrazioneMensile(params: {
 
     // Filtro Stato Pagamento
     if (filtri.statoPagamento && filtri.statoPagamento !== 'tutti') {
-      if (lav.tipo === 'terzi' && lav.statoPagamento !== filtri.statoPagamento) return false;
+      if (lav.tipo !== 'terzi' || lav.statoPagamento !== filtri.statoPagamento) return false;
     }
 
     // Filtro Singola Persona / Persone
@@ -413,7 +419,8 @@ export function elaboraEstrazioneMensile(params: {
       else rp.giornateSuProprio += pCoinv.quota;
 
       if (lav.giornateUomoTotali > 0) {
-        rp.valoreProQuotaTotale += (prezzo * pCoinv.quota) / lav.giornateUomoTotali;
+        const valoreInteroLavoro = lav.prezzoFinale ?? 0;
+        rp.valoreProQuotaTotale += (valoreInteroLavoro * pCoinv.quota) / lav.giornateUomoTotali;
       }
     }
 
@@ -431,7 +438,7 @@ export function elaboraEstrazioneMensile(params: {
         mapTerreni.set(terreno.id, rt);
       }
       rt.lavoriCount++;
-      rt.giornateUomoTotali += lav.giornateUomoTotali;
+      rt.giornateUomoTotali += giornate;
       rt.superficieTotaleHa += lav.superficieLavorataHa ?? 0;
       rt.valoreTotaleEuro += prezzo;
     }

@@ -39,7 +39,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'gestione', etichetta: 'Gestione', icona: SlidersHorizontal },
   ];
 
-  const annoCorrente = new Date().getFullYear();
+  const [annoCorrente] = React.useState(() => new Date().getFullYear());
 
   return (
     <>
@@ -139,9 +139,9 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       </header>
 
-      {/* 3. BARRA INFERIORE MOBILE (Altezza fissa h-16 = 64px, Oggi al centro con risalto pulito) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-white/95 backdrop-blur-md border-t border-[#D6D3C9] z-40 px-1 shadow-lg">
-        <div className="grid grid-cols-5 h-full items-center">
+      {/* 3. BARRA INFERIORE MOBILE (Altezza fissa con safe area per smartphone) */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-[#D6D3C9] z-40 px-1 pb-safe shadow-lg">
+        <div className="grid grid-cols-5 h-16 items-center">
           {vociNav.map((voce) => {
             const Icona = voce.icona;
             const isAttiva = sezioneAttiva === voce.id;

@@ -33,10 +33,10 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl max-w-lg w-full border border-[#D6D3C9] shadow-2xl overflow-hidden animate-fade-in">
+    <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
+      <div className="bg-white rounded-2xl max-w-lg w-full max-h-[92dvh] flex flex-col border border-[#D6D3C9] shadow-2xl overflow-hidden animate-fade-in my-auto">
         {/* Banner superiore verde bosco */}
-        <div className="bg-[#1E3F30] text-white p-6 sm:p-7 text-center relative overflow-hidden">
+        <div className="bg-[#1E3F30] text-white p-6 sm:p-7 text-center relative overflow-hidden shrink-0">
           <div className="absolute -top-12 -right-12 w-40 h-40 rounded-full bg-emerald-500/10 blur-2xl pointer-events-none" />
           
           <div className="w-14 h-14 rounded-2xl bg-[#2D5A45] border border-white/15 text-white flex items-center justify-center mx-auto mb-3 shadow-md">
@@ -50,7 +50,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
         </div>
 
         {/* Contenuto e Scelta Iniziale */}
-        <div className="p-6 sm:p-7 space-y-6">
+        <div className="p-6 sm:p-7 space-y-6 overflow-y-auto flex-1 min-h-0">
           <form onSubmit={handleIniziaAzienda} className="space-y-4">
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-stone-700 uppercase tracking-wide block">

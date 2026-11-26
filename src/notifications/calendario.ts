@@ -1,4 +1,5 @@
 import { Trattamento } from '../domain/types';
+import { scaricaBlob } from '../export/download';
 
 export interface EventoCalendario {
   titolo: string;
@@ -78,16 +79,7 @@ export function generaIcs(evento: EventoCalendario): string {
 export function scaricaEventoCalendario(evento: EventoCalendario): void {
   const icsContent = generaIcs(evento);
   const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  
-  const link = document.createElement('a');
-  link.href = url;
-  const fileName = `trattamento_${evento.data}.ics`;
-  link.setAttribute('download', fileName);
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  scaricaBlob(blob, `trattamento_${evento.data}.ics`);
 }
 
 export function esportaIcsTrattamento(

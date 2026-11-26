@@ -1,14 +1,25 @@
-import { SpesaTerreno, CategoriaSpesaTerreno, Lavoro, Trattamento, LottoMagazzino, Raccolto } from './types';
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import {
+  SpesaTerreno,
+  CategoriaSpesaTerreno,
+  UnitaMateriale,
+  Lavoro,
+  Trattamento,
+  LottoMagazzino,
+  Raccolto
+} from './types';
 import { generaId } from '../utils/id';
+import { normalizzaInQ } from './raccolti';
 
 export interface NuovaSpesaTerrenoInput {
   terrenoId: string;
   campagnaId?: string;
+  progettoImpiantoId?: string;
   data: string;
   categoria: CategoriaSpesaTerreno;
   descrizione: string;
   quantita: number;
-  unita: 'pz' | 'm' | 'kg' | 'L' | 'rotoli' | 'sacchi' | 'forfait';
+  unita: UnitaMateriale;
   costoUnitarioEuro: number;
   costoTotaleEuro: number;
   fornitore?: string;
@@ -22,27 +33,51 @@ export interface RipartoSpesaInput {
   descrizione: string;
   costoTotaleComplessivoEuro: number;
   quantitaTotaleComplessiva: number;
-  unita: 'pz' | 'm' | 'kg' | 'L' | 'rotoli' | 'sacchi' | 'forfait';
+  unita: UnitaMateriale;
   fornitore?: string;
   note?: string;
 }
 
 /**
  * Ripartisce un acquisto unico (es. fattura 10 rotoli di filo o 1 pedana concime)
- * su più terreni in proporzione esatta alla loro superficie (ha).
+ * su più terreni in proporzione esatta alla loro superficie (ha), compensando i centesimi sull'ultimo terreno.
  */
 export function ripartisciSpesaSuTerreni(input: RipartoSpesaInput): SpesaTerreno[] {
-  const { terreniSelezionati, costoTotaleComplessivoEuro, quantitaTotaleComplessiva, data, categoria, descrizione, unita, fornitore, note } = input;
-  
+  const {
+    terreniSelezionati,
+    costoTotaleComplessivoEuro,
+    quantitaTotaleComplessiva,
+    data,
+    categoria,
+    descrizione,
+    unita,
+    fornitore,
+    note
+  } = input;
+
   if (!terreniSelezionati || terreniSelezionati.length === 0) return [];
-  
-  const supTotale = terreniSelezionati.reduce((acc, t) => acc + (t.superficieHa || 0.1), 0);
+
+  const supTotale = terreniSelezionati.reduce((acc, t) => acc + (t.superficieHa > 0 ? t.superficieHa : 0.1), 0);
   const nowIso = new Date().toISOString();
 
-  return terreniSelezionati.map((t) => {
-    const quota = (t.superficieHa || 0.1) / (supTotale > 0 ? supTotale : 1);
-    const costoTerreno = Number((costoTotaleComplessivoEuro * quota).toFixed(2));
-    const qtaTerreno = Number((quantitaTotaleComplessiva * quota).toFixed(2));
+  let sommaCosti = 0;
+  let sommaQta = 0;
+
+  return terreniSelezionati.map((t, idx) => {
+    const isUltimo = idx === terreniSelezionati.length - 1;
+    const supTerreno = t.superficieHa > 0 ? t.superficieHa : 0.1;
+    const quota = supTerreno / (supTotale > 0 ? supTotale : 1);
+
+    const costoTerreno = isUltimo
+      ? Number((costoTotaleComplessivoEuro - sommaCosti).toFixed(2))
+      : Number((costoTotaleComplessivoEuro * quota).toFixed(2));
+    const qtaTerreno = isUltimo
+      ? Number((quantitaTotaleComplessiva - sommaQta).toFixed(2))
+      : Number((quantitaTotaleComplessiva * quota).toFixed(2));
+
+    sommaCosti += costoTerreno;
+    sommaQta += qtaTerreno;
+
     const costoUnit = qtaTerreno > 0 ? Number((costoTerreno / qtaTerreno).toFixed(2)) : 0;
 
     return {
@@ -51,10 +86,10 @@ export function ripartisciSpesaSuTerreni(input: RipartoSpesaInput): SpesaTerreno
       data,
       categoria,
       descrizione: `${descrizione} (riparto ${Number((quota * 100).toFixed(1))}%)`,
-      quantita: qtaTerreno,
+      quantita: Math.max(0, qtaTerreno),
       unita,
-      costoUnitarioEuro: costoUnit,
-      costoTotaleEuro: costoTerreno,
+      costoUnitarioEuro: Math.max(0, costoUnit),
+      costoTotaleEuro: Math.max(0, costoTerreno),
       fornitore,
       note,
       isDemo: false,
@@ -81,11 +116,11 @@ export interface BilancioTerrenoDettaglio {
 
 /**
  * Calcola il conto economico completo di un terreno integrando:
- * 1. Lavori (manodopera + macchine)
+ * 1. Lavori (manodopera + macchine, escludendo per default quelli conto terzi che non sono un costo proprio)
  * 2. Trattamenti (quota proporzionale del prezzo lotto se registrato a magazzino)
- * 3. Spese materiali dirette (pali, fili, barbatelle, corde, irrigazione)
+ * 3. Spese materiali dirette (pali, fili, barbatelle/piante, corde, irrigazione, reti)
  * 4. Carburante agricolo stimato (da lavori e trattamenti)
- * 5. Ricavi delle vendite/conferimenti raccolti
+ * 5. Ricavi delle vendite/conferimenti raccolti (con normalizzazione kg -> quintali per prezzi €/q)
  */
 export function calcolaBilancioTerreno(
   terrenoId: string,
@@ -94,25 +129,39 @@ export function calcolaBilancioTerreno(
   trattamenti: Trattamento[],
   magazzino: LottoMagazzino[],
   speseMateriali: SpesaTerreno[],
-  raccolti: Raccolto[]
+  raccolti: Raccolto[],
+  opzioni?: { anno?: number; includiLavoriTerzi?: boolean }
 ): BilancioTerrenoDettaglio {
-  const supValida = superficieHa > 0 ? superficieHa : 1;
+  const annoFiltro = opzioni?.anno;
+  const annoPrefix = annoFiltro ? `${annoFiltro}-` : null;
+  const includiTerzi = opzioni?.includiLavoriTerzi ?? false;
 
   // 1. Manodopera e Lavori
-  const lavoriTerreno = lavori.filter((l) => l.terrenoId === terrenoId && !l.deletedAt);
-  const costoManodoperaLavoriEuro = lavoriTerreno.reduce((acc, l) => acc + (l.prezzoFinale || l.prezzoCalcolato || 0), 0);
+  const lavoriTerreno = lavori.filter((l) => {
+    if (l.terrenoId !== terrenoId || l.deletedAt) return false;
+    if (!includiTerzi && l.tipo === 'terzi') return false;
+    if (annoPrefix && !l.data.startsWith(annoPrefix)) return false;
+    return true;
+  });
+  const costoManodoperaLavoriEuro = lavoriTerreno.reduce(
+    (acc, l) => acc + (l.prezzoFinale || l.prezzoCalcolato || 0),
+    0
+  );
 
   // Carburante stimato da lavori
   let costoCarburanteStimatoEuro = lavoriTerreno.reduce((acc, l) => acc + (l.carburanteCostoStimatoEuro || 0), 0);
   let litriCarburanteStimati = lavoriTerreno.reduce((acc, l) => acc + (l.carburanteLitriStimati || 0), 0);
 
   // 2. Trattamenti (Fitosanitari da magazzino + carburante trattori)
-  const trattamentiTerreno = trattamenti.filter((t) => t.terrenoId === terrenoId && t.stato === 'fatto' && !t.deletedAt);
+  const trattamentiTerreno = trattamenti.filter((t) => {
+    if (t.terrenoId !== terrenoId || t.stato !== 'fatto' || t.deletedAt) return false;
+    if (annoPrefix && !t.dataFatto.startsWith(annoPrefix)) return false;
+    return true;
+  });
   const lottiMap = new Map<string, LottoMagazzino>(magazzino.map((m) => [m.id, m]));
 
   let costoFitosanitariMagazzinoEuro = 0;
   trattamentiTerreno.forEach((t) => {
-    // Aggiungi eventuale carburante atomizzatore
     costoCarburanteStimatoEuro += t.carburanteCostoStimatoEuro || 0;
     litriCarburanteStimati += t.carburanteLitriStimati || 0;
 
@@ -126,7 +175,11 @@ export function calcolaBilancioTerreno(
   });
 
   // 3. Spese materiali dirette per appezzamento
-  const speseAttive = speseMateriali.filter((s) => s.terrenoId === terrenoId && !s.deletedAt);
+  const speseAttive = speseMateriali.filter((s) => {
+    if (s.terrenoId !== terrenoId || s.deletedAt) return false;
+    if (annoPrefix && !s.data.startsWith(annoPrefix)) return false;
+    return true;
+  });
   const spesePerCategoria: Record<CategoriaSpesaTerreno, number> = {
     palificazione_struttura: 0,
     legatura_accessori: 0,
@@ -148,17 +201,25 @@ export function calcolaBilancioTerreno(
     }
   });
 
-  // 4. Ricavi Raccolti
-  const raccoltiTerreno = raccolti.filter((r) => r.terrenoId === terrenoId && !r.deletedAt);
+  // 4. Ricavi Raccolti (prezzoUnitario è €/quintale; se quantita è in kg normalizziamo in quintali)
+  const raccoltiTerreno = raccolti.filter((r) => {
+    if (r.terrenoId !== terrenoId || r.deletedAt) return false;
+    if (annoFiltro && r.anno !== annoFiltro) return false;
+    return true;
+  });
   const totaleRicaviRaccoltiEuro = raccoltiTerreno.reduce((acc, r) => {
     if (typeof r.prezzoUnitario === 'number' && r.prezzoUnitario > 0) {
-      return acc + (r.quantita * r.prezzoUnitario);
+      const quintali = normalizzaInQ(r.quantita, r.unita);
+      return acc + quintali * r.prezzoUnitario;
     }
     return acc;
   }, 0);
 
-  const totaleCostiEuro = Number((costoManodoperaLavoriEuro + costoFitosanitariMagazzinoEuro + costoSpeseMaterialiEuro + costoCarburanteStimatoEuro).toFixed(2));
+  const totaleCostiEuro = Number(
+    (costoManodoperaLavoriEuro + costoFitosanitariMagazzinoEuro + costoSpeseMaterialiEuro + costoCarburanteStimatoEuro).toFixed(2)
+  );
   const margineNettoEuro = Number((totaleRicaviRaccoltiEuro - totaleCostiEuro).toFixed(2));
+  const haSuperficie = superficieHa > 0;
 
   return {
     terrenoId,
@@ -170,8 +231,8 @@ export function calcolaBilancioTerreno(
     litriCarburanteStimati: Number(litriCarburanteStimati.toFixed(1)),
     totaleRicaviRaccoltiEuro: Number(totaleRicaviRaccoltiEuro.toFixed(2)),
     margineNettoEuro,
-    costoPerEttaroEuro: Number((totaleCostiEuro / supValida).toFixed(2)),
-    marginePerEttaroEuro: Number((margineNettoEuro / supValida).toFixed(2)),
+    costoPerEttaroEuro: haSuperficie ? Number((totaleCostiEuro / superficieHa).toFixed(2)) : 0,
+    marginePerEttaroEuro: haSuperficie ? Number((margineNettoEuro / superficieHa).toFixed(2)) : 0,
     spesePerCategoria
   };
 }

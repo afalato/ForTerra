@@ -92,14 +92,37 @@ export const MeteoAgronomicoCard: React.FC<MeteoAgronomicoCardProps> = ({
   }
 
   if (!meteo) {
-    return (
-      <div className="bg-white rounded-xl border border-[#D6D3C9] p-6 shadow-2xs text-center space-y-2">
-        <div className="text-sm font-semibold text-stone-800">
-          Caricamento dati meteo agronomici...
+    if (caricamento) {
+      return (
+        <div className="bg-white rounded-xl border border-[#D6D3C9] p-6 shadow-2xs text-center space-y-2">
+          <div className="text-sm font-semibold text-stone-800">
+            Caricamento dati meteo agronomici...
+          </div>
+          <p className="text-xs text-stone-500">
+            Collegamento a Open-Meteo o consultazione cache offline in corso.
+          </p>
         </div>
-        <p className="text-xs text-stone-500">
-          Collegamento a Open-Meteo o consultazione cache offline in corso.
+      );
+    }
+    return (
+      <div className="bg-white rounded-xl border border-[#D6D3C9] p-6 shadow-2xs text-center space-y-3">
+        <div className="text-sm font-semibold text-stone-800">
+          Dati meteo non disponibili offline
+        </div>
+        <p className="text-xs text-stone-500 max-w-md mx-auto">
+          Nessuna rilevazione Open-Meteo salvata in cache per questo appezzamento e connessione assente.
         </p>
+        {onAggiornaMeteo && (
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={inAggiornamento}
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#244235] hover:bg-[#1B3328] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+          >
+            <RotateCw className={`w-3.5 h-3.5 ${inAggiornamento ? 'animate-spin' : ''}`} />
+            <span>Riprova aggiornamento meteo</span>
+          </button>
+        )}
       </div>
     );
   }
@@ -132,7 +155,7 @@ export const MeteoAgronomicoCard: React.FC<MeteoAgronomicoCardProps> = ({
             <MapPin className="w-4 h-4 text-[#0369A1]" />
             <span>{terreno.comuneNome || 'Appezzamento'}</span>
             <span className="text-xs text-stone-500 font-normal tabular-nums">
-              ({terreno.lat.toFixed(2)}°N, {terreno.lng.toFixed(2)}°E)
+              ({Math.abs(terreno.lat).toFixed(2)}°{terreno.lat >= 0 ? 'N' : 'S'}, {Math.abs(terreno.lng).toFixed(2)}°{terreno.lng >= 0 ? 'E' : 'W'})
             </span>
           </div>
         </div>

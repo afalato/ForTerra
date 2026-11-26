@@ -13,5 +13,5 @@ export const SEED_IMPOSTAZIONI: Impostazione[] = [
   { chiave: 'pIvaAzienda', valore: '', isSistema: true, modificataDallUtente: false },
   { chiave: 'onboardingCompletato', valore: false, isSistema: true, modificataDallUtente: false },
   { chiave: 'haDatiDemo', valore: false, isSistema: true, modificataDallUtente: false },
-  { chiave: 'prezzoCarburanteAgricoloEuroLitro', valore: 1.10, isSistema: true, modificataDallUtente: false },
+  { chiave: 'prezzoCarburanteAgricoloEuroLitro', valore: 1.0, isSistema: true, modificataDallUtente: false },
 ];

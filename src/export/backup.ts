@@ -1,5 +1,9 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { db } from '../db/schema';
 import { format } from 'date-fns';
+import { scaricaBlob } from './download';
+import { SEED_MATERIALI } from '../db/seed/materiali';
+import { VERSIONE_CATALOGO_ATTUALE } from '../db/seed';
 
 export interface BackupData {
   versioneApp: string;
@@ -15,7 +19,9 @@ export interface BackupData {
     cicliTrattamento?: any[];
     prezziario?: any[];
     tariffe?: any[];
+    materialiCatalogo?: any[];
     impostazioni?: any[];
+    seedMeta?: any[];
     proprietari?: any[];
     terreni?: any[];
     campagne?: any[];
@@ -37,7 +43,7 @@ export interface BackupData {
   };
 }
 
-export async function esportaBackupCompleto(): Promise<void> {
+export async function creaOggettoBackupCompleto(): Promise<BackupData> {
   let tablesData: BackupData['tables'] = {};
 
   await db.transaction('r', db.tables, async () => {
@@ -51,7 +57,9 @@ export async function esportaBackupCompleto(): Promise<void> {
       cicliTrattamento: await db.cicliTrattamento.toArray(),
       prezziario: await db.prezziario.toArray(),
       tariffe: await db.tariffe.toArray(),
+      materialiCatalogo: await db.materialiCatalogo.toArray(),
       impostazioni: await db.impostazioni.toArray(),
+      seedMeta: await db.seedMeta.toArray(),
       proprietari: await db.proprietari.toArray(),
       terreni: await db.terreni.toArray(),
       campagne: await db.campagne.toArray(),
@@ -73,24 +81,20 @@ export async function esportaBackupCompleto(): Promise<void> {
     };
   });
 
-  const backup: BackupData = {
-    versioneApp: '2.0.0',
+  return {
+    versioneApp: '2.1.0',
     versioneSchema: db.verno,
     dataCreazione: new Date().toISOString(),
     tables: tablesData
   };
+}
 
+export async function esportaBackupCompleto(): Promise<void> {
+  const backup = await creaOggettoBackupCompleto();
   const json = JSON.stringify(backup, null, 2);
   const blob = new Blob([json], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
   const dataStr = format(new Date(), 'yyyy-MM-dd');
-  link.setAttribute('download', `forterra_backup_v2_${dataStr}.json`);
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  scaricaBlob(blob, `forterra_backup_v2_${dataStr}.json`);
 }
 
 export async function ripristinaBackupCompleto(backup: any): Promise<void> {
@@ -103,7 +107,6 @@ export async function ripristinaBackupCompleto(backup: any): Promise<void> {
   }
 
   await db.transaction('rw', db.tables, async () => {
-    // Svuota prima tutte le tabelle per garantire uno stato pulito
     for (const table of db.tables) {
       await table.clear();
     }
@@ -135,8 +138,23 @@ export async function ripristinaBackupCompleto(backup: any): Promise<void> {
     if (Array.isArray(backup.tables.tariffe) && backup.tables.tariffe.length > 0) {
       await db.tariffe.bulkPut(backup.tables.tariffe);
     }
+    if (Array.isArray(backup.tables.materialiCatalogo) && backup.tables.materialiCatalogo.length > 0) {
+      await db.materialiCatalogo.bulkPut(backup.tables.materialiCatalogo);
+    } else {
+      await db.materialiCatalogo.bulkPut(SEED_MATERIALI);
+    }
     if (Array.isArray(backup.tables.impostazioni) && backup.tables.impostazioni.length > 0) {
       await db.impostazioni.bulkPut(backup.tables.impostazioni);
+    }
+    if (Array.isArray(backup.tables.seedMeta) && backup.tables.seedMeta.length > 0) {
+      await db.seedMeta.bulkPut(backup.tables.seedMeta);
+    } else {
+      // Backup legacy senza seedMeta: marca come versione precedente per far riconciliare eventuali nuovi cataloghi al riavvio
+      await db.seedMeta.put({
+        chiave: 'catalogo_sistema',
+        versioneCorrente: Math.min(3, VERSIONE_CATALOGO_ATTUALE),
+        ultimoAggiornamento: new Date().toISOString()
+      });
     }
     if (Array.isArray(backup.tables.proprietari) && backup.tables.proprietari.length > 0) {
       await db.proprietari.bulkPut(backup.tables.proprietari);
@@ -192,5 +210,13 @@ export async function ripristinaBackupCompleto(backup: any): Promise<void> {
     if (Array.isArray(backup.tables.speseTerreno) && backup.tables.speseTerreno.length > 0) {
       await db.speseTerreno.bulkPut(backup.tables.speseTerreno);
     }
+
+    // Garantisce che la schermata WelcomeModal non venga riproposta dopo un ripristino
+    await db.impostazioni.put({
+      chiave: 'onboardingCompletato',
+      valore: true,
+      isSistema: true,
+      modificataDallUtente: false,
+    });
   });
 }

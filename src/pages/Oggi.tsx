@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { format } from 'date-fns';
 import { it } from 'date-fns/locale';
@@ -30,16 +30,16 @@ import {
   softDeleteLavoro,
   toggleRisoltoRilievo,
 } from '../db/queries';
-import { Lavoro, Terreno, QuotaGiornata, Trattamento } from '../domain/types';
+import { Lavoro, Terreno, Trattamento } from '../domain/types';
 import { calcolaStatoCicloVitale } from '../domain/cicloVitale';
 import { getMeteoPerTerreno, DatiMeteoSintetici, tipoIconaMeteo } from '../domain/meteoAgronomico';
 import { getGradiBaboAnalisi } from '../domain/raccolti';
 import { determinaStatoTrattamento } from '../domain/trattamenti';
 import { Badge } from '../components/Badge';
-import { Modal } from '../components/Modal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { useToast } from '../components/Toast';
+import { useToast } from '../components/toastContext';
 import { CalcolatoreBotteModal } from '../components/CalcolatoreBotteModal';
+import { EMPTY_ARRAY } from '../utils/empty';
 
 interface OggiProps {
   onNavigaA: (sezione: 'terreni' | 'registra' | 'colture' | 'gestione', params?: any) => void;
@@ -47,30 +47,77 @@ interface OggiProps {
 
 export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
   const { mostraToast } = useToast();
+  const [oggiDate] = useState(() => new Date());
+  const annoCorrente = oggiDate.getFullYear();
 
-  const terreni = useLiveQuery(() => db.terreni.filter((t) => !t.deletedAt).toArray(), []) || [];
-  const campagne = useLiveQuery(() => db.campagne.filter((c) => !c.deletedAt).toArray(), []) || [];
-  const varietaList = useLiveQuery(() => db.varietaColturali.toArray(), []) || [];
-  const attivitaList = useLiveQuery(() => db.attivita.toArray(), []) || [];
-  const squadre = useLiveQuery(() => db.squadre.filter((s) => !s.deletedAt).toArray(), []) || [];
-  const lavori = useLiveQuery(() => getLavoriAttivi(), []) || [];
-  const trattamenti = useLiveQuery(() => db.trattamenti.filter((t) => !t.deletedAt).toArray(), []) || [];
-  const prodotti = useLiveQuery(() => db.prodotti.toArray(), []) || [];
-  const analisiMaturazione = useLiveQuery(() => db.analisiMaturazione.toArray(), []) || [];
-  const rilieviCampo = useLiveQuery(() => db.rilieviCampo.toArray(), []) || [];
+  const terreni = useLiveQuery(() => db.terreni.filter((t) => !t.deletedAt).toArray(), []) ?? EMPTY_ARRAY;
+  const campagne = useLiveQuery(() => db.campagne.filter((c) => !c.deletedAt).toArray(), []) ?? EMPTY_ARRAY;
+  const varietaList = useLiveQuery(() => db.varietaColturali.toArray(), []) ?? EMPTY_ARRAY;
+  const attivitaList = useLiveQuery(() => db.attivita.toArray(), []) ?? EMPTY_ARRAY;
+  const lavori = useLiveQuery(() => getLavoriAttivi(), []) ?? EMPTY_ARRAY;
+  const trattamenti = useLiveQuery(() => db.trattamenti.filter((t) => !t.deletedAt).toArray(), []) ?? EMPTY_ARRAY;
+  const prodotti = useLiveQuery(() => db.prodotti.toArray(), []) ?? EMPTY_ARRAY;
+  const analisiMaturazione = useLiveQuery(() => db.analisiMaturazione.toArray(), []) ?? EMPTY_ARRAY;
+  const rilieviCampo = useLiveQuery(() => db.rilieviCampo.toArray(), []) ?? EMPTY_ARRAY;
 
   // Mappe veloci
   const terreniMap = useMemo(() => new Map<string, Terreno>(terreni.map((t) => [t.id, t])), [terreni]);
   const attivitaMap = useMemo(() => new Map(attivitaList.map((a) => [a.id, a])), [attivitaList]);
-  const squadreMap = useMemo(() => new Map(squadre.map((s) => [s.id, s])), [squadre]);
   const varietaMap = useMemo(() => new Map(varietaList.map((v) => [v.id, v])), [varietaList]);
   const prodottiMap = useMemo(() => new Map(prodotti.map((p) => [p.id, p])), [prodotti]);
 
-  // Segnalazioni in campo ancora da gestire
-  const rilieviDaGestire = useMemo(() => {
-    return rilieviCampo
-      .filter((r) => !r.risolto)
-      .sort((a, b) => b.data.localeCompare(a.data));
+  // Segnalazioni in campo ancora da gestire raggruppate per cluster (Terreno + Tipologia di anomalia)
+  const clusterRilieviDaGestire = useMemo(() => {
+    const aperti = rilieviCampo.filter((r) => !r.risolto);
+    const gruppi = new Map<string, {
+      chiave: string;
+      terrenoId: string;
+      tipo: string;
+      rilievi: typeof aperti;
+      dataPiuRecente: string;
+      prioritaMassima: 'alta' | 'media' | 'bassa';
+      noteAggregate: string[];
+    }>();
+
+    for (const r of aperti) {
+      const key = `${r.terrenoId}_${r.tipo}`;
+      let grp = gruppi.get(key);
+      if (!grp) {
+        grp = {
+          chiave: key,
+          terrenoId: r.terrenoId,
+          tipo: r.tipo,
+          rilievi: [],
+          dataPiuRecente: r.data,
+          prioritaMassima: r.priorita || 'media',
+          noteAggregate: [],
+        };
+        gruppi.set(key, grp);
+      }
+      grp.rilievi.push(r);
+      if (r.data > grp.dataPiuRecente) {
+        grp.dataPiuRecente = r.data;
+      }
+      if (r.priorita === 'alta' || (r.priorita === 'media' && grp.prioritaMassima === 'bassa')) {
+        grp.prioritaMassima = r.priorita;
+      }
+      if (r.note && r.note.trim()) {
+        grp.noteAggregate.push(r.note.trim());
+      }
+    }
+
+    return Array.from(gruppi.values()).sort((a, b) => {
+      // Priorità prima: alta > media > bassa, poi data più recente
+      const pesoPriorita = { alta: 3, media: 2, bassa: 1 };
+      const diffPrio = (pesoPriorita[b.prioritaMassima] || 2) - (pesoPriorita[a.prioritaMassima] || 2);
+      if (diffPrio !== 0) return diffPrio;
+      return b.dataPiuRecente.localeCompare(a.dataPiuRecente);
+    });
+  }, [rilieviCampo]);
+
+  // Conteggio totale segnalazioni aperte
+  const totaleRilieviAperti = useMemo(() => {
+    return rilieviCampo.filter((r) => !r.risolto).length;
   }, [rilieviCampo]);
 
   const getEtichettaTipoRilievo = (tipo: string) => {
@@ -90,18 +137,36 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
     }
   };
 
-  // Meteo cache per terreni
+  // Meteo cache per terreni (chiave memoizzata per evitare fetch ad ogni re-render)
   const [meteoMappe, setMeteoMappe] = useState<Record<string, DatiMeteoSintetici>>({});
+  const meteoContextRef = useRef({ terreni, trattamenti });
+  useEffect(() => {
+    meteoContextRef.current = { terreni, trattamenti };
+  }, [terreni, trattamenti]);
+
+  const meteoDepsKey = useMemo(() => {
+    return terreni
+      .filter((t) => typeof t.lat === 'number' && typeof t.lng === 'number' && t.lat !== 0 && t.lng !== 0)
+      .map((t) => {
+        const trat = trattamenti
+          .filter((tr) => tr.terrenoId === t.id && tr.stato === 'fatto')
+          .sort((a, b) => b.dataFatto.localeCompare(a.dataFatto))[0];
+        return `${t.id}:${t.lat}:${t.lng}:${trat?.dataFatto || ''}`;
+      })
+      .join('|');
+  }, [terreni, trattamenti]);
 
   useEffect(() => {
+    if (!meteoDepsKey) return;
     let isMounted = true;
     async function caricaMeteo() {
-      const terreniValidi = terreni.filter(
+      const { terreni: tList, trattamenti: trList } = meteoContextRef.current;
+      const terreniValidi = tList.filter(
         (t) => typeof t.lat === 'number' && typeof t.lng === 'number' && t.lat !== 0 && t.lng !== 0
       );
 
       const promesse = terreniValidi.map(async (t) => {
-        const tratTerreno = trattamenti
+        const tratTerreno = trList
           .filter((tr) => tr.terrenoId === t.id && tr.stato === 'fatto')
           .sort((a, b) => b.dataFatto.localeCompare(a.dataFatto))[0];
         const m = await getMeteoPerTerreno(t, tratTerreno?.dataFatto);
@@ -119,13 +184,11 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
       });
       setMeteoMappe(nuoviDati);
     }
-    if (terreni.length > 0) {
-      caricaMeteo();
-    }
+    caricaMeteo();
     return () => {
       isMounted = false;
     };
-  }, [terreni, trattamenti]);
+  }, [meteoDepsKey]);
 
   // Modale Calcolatore Botte
   const [modalBotteAperto, setModalBotteAperto] = useState(false);
@@ -141,11 +204,11 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
   };
 
   // Trattamenti da eseguire o in ritardo
-  const oggiStr = format(new Date(), 'yyyy-MM-dd');
+  const oggiStr = format(oggiDate, 'yyyy-MM-dd');
   const trattamentiDaFare = useMemo(() => {
     return trattamenti
       .filter((t) => {
-        const stato = determinaStatoTrattamento(t);
+        const stato = determinaStatoTrattamento(t, oggiDate);
         return stato === 'pianificato' || stato === 'in_ritardo';
       })
       .sort((a, b) => {
@@ -154,7 +217,7 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
         return da.localeCompare(db);
       })
       .slice(0, 4);
-  }, [trattamenti]);
+  }, [trattamenti, oggiDate]);
 
   const eseguiRapidoTrattamento = async (trattamento: Trattamento) => {
     await segnaTrattamentoEseguito(trattamento.id, oggiStr);
@@ -165,7 +228,7 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
   };
 
   // Riepilogo mese corrente
-  const meseCorrenteStr = format(new Date(), 'yyyy-MM');
+  const meseCorrenteStr = format(oggiDate, 'yyyy-MM');
   const lavoriMese = useMemo(() => {
     return lavori.filter((l) => l.data.startsWith(meseCorrenteStr));
   }, [lavori, meseCorrenteStr]);
@@ -198,7 +261,7 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-[#D6D3C9] pb-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-stone-900 tracking-tight capitalize">
-            {format(new Date(), 'EEEE d MMMM yyyy', { locale: it })}
+            {format(oggiDate, 'EEEE d MMMM yyyy', { locale: it })}
           </h1>
           <p className="text-xs sm:text-sm text-stone-600 font-medium">
             Cruscotto giornaliero delle attività e situazione agronomica
@@ -269,8 +332,8 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
         </button>
       </div>
 
-      {/* ALERT SEGNALAZIONI E ANOMALIE IN CAMPO DA GESTIRE */}
-      {rilieviDaGestire.length > 0 && (
+      {/* ALERT SEGNALAZIONI E ANOMALIE IN CAMPO DA GESTIRE (RAGGRUPPATE PER CLUSTER TERRENO + TIPO) */}
+      {totaleRilieviAperti > 0 && (
         <div className="bg-amber-50/90 border-2 border-amber-300 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-amber-200/80 pb-2.5">
             <div className="flex items-center gap-2.5">
@@ -281,18 +344,18 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
                 <h3 className="text-sm sm:text-base font-extrabold text-amber-950 flex items-center gap-2">
                   <span>Segnalazioni in campo da gestire</span>
                   <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-600 text-white tabular-nums">
-                    {rilieviDaGestire.length}
+                    {totaleRilieviAperti}
                   </span>
                 </h3>
                 <p className="text-xs text-amber-900/80">
-                  Viti secche, ceppi malati o campionamenti che richiedono un tuo intervento
+                  {clusterRilieviDaGestire.length} cluster su {new Set(clusterRilieviDaGestire.map(c => c.terrenoId)).size} appezzamenti
                 </p>
               </div>
             </div>
 
             <button
               type="button"
-              onClick={() => onNavigaA('terreni', { terrenoId: rilieviDaGestire[0]?.terrenoId, sottoTab: 'rilievi' })}
+              onClick={() => onNavigaA('terreni', { terrenoId: clusterRilieviDaGestire[0]?.terrenoId, sottoTab: 'rilievi' })}
               className="self-start sm:self-auto text-xs font-bold text-amber-900 hover:text-amber-950 underline inline-flex items-center gap-1 cursor-pointer"
             >
               <span>Gestisci nel terreno</span>
@@ -301,14 +364,17 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-0.5">
-            {rilieviDaGestire.slice(0, 4).map((r) => {
-              const terr = terreniMap.get(r.terrenoId);
+            {clusterRilieviDaGestire.slice(0, 4).map((cluster) => {
+              const terr = terreniMap.get(cluster.terrenoId);
+              const count = cluster.rilievi.length;
+              const etichetta = getEtichettaTipoRilievo(cluster.tipo);
+
               return (
                 <div
-                  key={r.id}
+                  key={cluster.chiave}
                   className="bg-white rounded-xl p-3 border border-amber-200/90 shadow-2xs flex flex-col justify-between gap-2 hover:border-amber-400 transition-colors"
                 >
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0 animate-pulse" />
@@ -317,19 +383,34 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
                         </span>
                       </div>
                       <span className="text-[10px] font-semibold text-stone-500 tabular-nums shrink-0">
-                        {r.data}
+                        {cluster.dataPiuRecente}
                       </span>
                     </div>
 
-                    <div className="text-xs font-semibold text-amber-950 flex items-center gap-1.5">
-                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200">
-                        {getEtichettaTipoRilievo(r.tipo)}
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-100 text-amber-950 border border-amber-300 inline-flex items-center gap-1.5">
+                        <span>{etichetta}</span>
+                        {count > 1 && (
+                          <span className="bg-amber-600 text-white text-[10px] px-1.5 py-0.2 rounded-full font-extrabold tabular-nums">
+                            {count} segnalazioni
+                          </span>
+                        )}
                       </span>
+                      {cluster.prioritaMassima === 'alta' && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200">
+                          Priorità Alta
+                        </span>
+                      )}
                     </div>
 
-                    {r.note && (
-                      <p className="text-xs text-stone-700 line-clamp-2 italic">
-                        "{r.note}"
+                    {cluster.noteAggregate.length > 0 && (
+                      <p className="text-xs text-stone-600 line-clamp-2 italic">
+                        "{cluster.noteAggregate[0]}"
+                        {cluster.noteAggregate.length > 1 && (
+                          <span className="not-italic text-[10px] text-stone-400 ml-1">
+                            (+ altre {cluster.noteAggregate.length - 1})
+                          </span>
+                        )}
                       </p>
                     )}
                   </div>
@@ -337,7 +418,7 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
                   <div className="flex items-center justify-between pt-2 border-t border-stone-100 text-xs">
                     <button
                       type="button"
-                      onClick={() => onNavigaA('terreni', { terrenoId: r.terrenoId, sottoTab: 'rilievi' })}
+                      onClick={() => onNavigaA('terreni', { terrenoId: cluster.terrenoId, sottoTab: 'rilievi' })}
                       className="text-[#1E3F30] hover:underline font-semibold text-[11px] cursor-pointer"
                     >
                       Dettaglio appezzamento
@@ -345,13 +426,21 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
                     <button
                       type="button"
                       onClick={async () => {
-                        await toggleRisoltoRilievo(r.id, true);
-                        mostraToast({ messaggio: 'Segnalazione archiviata come gestita', tipo: 'success' });
+                        for (const r of cluster.rilievi) {
+                          await toggleRisoltoRilievo(r.id, true);
+                        }
+                        mostraToast({
+                          messaggio: count > 1
+                            ? `${count} segnalazioni archiviate come gestite`
+                            : 'Segnalazione archiviata come gestita',
+                          tipo: 'success'
+                        });
                       }}
                       className="px-2.5 py-1 rounded-md bg-stone-100 hover:bg-emerald-600 hover:text-white text-stone-700 text-[11px] font-semibold border border-stone-200 transition-colors cursor-pointer flex items-center gap-1"
+                      title={count > 1 ? `Segna tutte le ${count} segnalazioni come gestite` : 'Segna gestito'}
                     >
                       <Check className="w-3 h-3" />
-                      <span>Segna gestito</span>
+                      <span>{count > 1 ? `Segna tutti (${count})` : 'Segna gestito'}</span>
                     </button>
                   </div>
                 </div>
@@ -380,13 +469,32 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
               ? varietaMap.get(terreno.varietaPrincipaleId)
               : null;
             const campagna = campagne.find(
-              (c) => c.terrenoId === terreno.id && c.anno === new Date().getFullYear()
+              (c) => c.terrenoId === terreno.id && c.anno === annoCorrente
             );
-            const ciclo = calcolaStatoCicloVitale({ terreno, varieta, campagna });
+            const ciclo = calcolaStatoCicloVitale({ terreno, varieta, campagna, dataRiferimento: oggiDate });
             const meteo = meteoMappe[terreno.id];
 
             const isVite = terreno.colturaId === 'vigneto';
             const isOlivo = terreno.colturaId === 'uliveto';
+            const isFrutteto = terreno.colturaId === 'frutteto';
+            const isAgrumeto = terreno.colturaId === 'agrumeto';
+            const isGuscio = terreno.colturaId === 'frutta_guscio';
+            const nomeColturaBadge =
+              isVite ? 'Vigneto'
+              : isOlivo ? 'Uliveto'
+              : isFrutteto ? 'Frutteto'
+              : isAgrumeto ? 'Agrumeto'
+              : isGuscio ? 'Guscio'
+              : terreno.colturaId === 'seminativo' ? 'Seminativo'
+              : terreno.colturaId === 'orto' ? 'Orto'
+              : terreno.colturaId;
+            const badgeVariant =
+              isVite ? 'vigneto'
+              : isOlivo ? 'uliveto'
+              : isFrutteto ? 'frutteto'
+              : isAgrumeto ? 'agrumeto'
+              : isGuscio ? 'frutta_guscio'
+              : 'neutral';
 
             // Ultimo rilievo Gradi Babo per vigneto
             let ultimoBabo: number | null = null;
@@ -404,7 +512,15 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
                 key={terreno.id}
                 onClick={() => onNavigaA('terreni', { terrenoId: terreno.id })}
                 className={`bg-white rounded-xl border border-[#D6D3C9] p-3.5 space-y-2.5 hover:border-stone-400 transition-all cursor-pointer shadow-2xs border-l-4 ${
-                  isVite ? 'border-l-[#881337]' : isOlivo ? 'border-l-[#4D7C0F]' : 'border-l-stone-400'
+                  isVite
+                    ? 'border-l-[#881337]'
+                    : isOlivo
+                    ? 'border-l-[#4D7C0F]'
+                    : isFrutteto
+                    ? 'border-l-[#C2410C]'
+                    : isAgrumeto
+                    ? 'border-l-[#CA8A04]'
+                    : 'border-l-stone-400'
                 }`}
               >
                 {/* Intestazione card terreno */}
@@ -416,12 +532,16 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
                           ? 'bg-[#FFF1F2] text-[#881337] border-[#FECDD3]'
                           : isOlivo
                           ? 'bg-[#F7FEE7] text-[#4D7C0F] border-[#D9F99D]'
+                          : isFrutteto
+                          ? 'bg-[#FFF7ED] text-[#C2410C] border-[#FED7AA]'
+                          : isAgrumeto
+                          ? 'bg-[#FEFCE8] text-[#A16207] border-[#FEF08A]'
                           : 'bg-stone-100 text-stone-700 border-stone-200'
                       }`}
                     >
                       {isVite ? (
                         <Grape className="w-5 h-5" />
-                      ) : isOlivo ? (
+                      ) : isOlivo || isFrutteto || isAgrumeto || isGuscio ? (
                         <TreeDeciduous className="w-5 h-5" />
                       ) : (
                         <Leaf className="w-5 h-5" />
@@ -429,8 +549,8 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
                     </div>
                     <div className="min-w-0">
                       <div className="font-bold text-stone-900 text-sm sm:text-base truncate">{terreno.nome}</div>
-                      <div className="text-xs text-stone-600 truncate">
-                        {isVite ? 'Vigneto' : isOlivo ? 'Uliveto' : terreno.colturaId}
+                      <div className="text-xs text-stone-600 truncate capitalize">
+                        {nomeColturaBadge}
                         {varieta && ` · ${varieta.nome}`}
                         {` · ${terreno.superficieHa.toFixed(2)} ha`}
                       </div>
@@ -443,8 +563,8 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
                         {ultimoBabo} °Babo
                       </span>
                     )}
-                    <Badge variant={isVite ? 'vigneto' : isOlivo ? 'uliveto' : 'neutral'} size="sm">
-                      {isVite ? 'Vigneto' : isOlivo ? 'Uliveto' : 'Coltura'}
+                    <Badge variant={badgeVariant} size="sm">
+                      {nomeColturaBadge}
                     </Badge>
                   </div>
                 </div>
@@ -559,7 +679,7 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {trattamentiDaFare.map((trat) => {
               const dataPrevista = trat.prossimoData || trat.dataFatto;
-              const isRitardo = determinaStatoTrattamento(trat) === 'in_ritardo' || (Boolean(dataPrevista) && dataPrevista < oggiStr);
+              const isRitardo = determinaStatoTrattamento(trat, oggiDate) === 'in_ritardo' || (Boolean(dataPrevista) && dataPrevista < oggiStr);
               const prod = trat.prodottoId ? prodottiMap.get(trat.prodottoId) : null;
               const terr = terreniMap.get(trat.terrenoId);
 
@@ -608,7 +728,7 @@ export const Oggi: React.FC<OggiProps> = ({ onNavigaA }) => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-stone-200 pb-3">
           <div>
             <h2 className="text-base font-bold text-stone-900">
-              Riepilogo mese di {format(new Date(), 'MMMM yyyy', { locale: it })}
+              Riepilogo mese di {format(oggiDate, 'MMMM yyyy', { locale: it })}
             </h2>
             <p className="text-xs text-stone-600">Presenze ed estratti lavorazioni</p>
           </div>

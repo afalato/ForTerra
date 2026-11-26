@@ -2,15 +2,41 @@
 <html lang="it">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <meta name="theme-color" content="#15803d" />
-    <meta name="description" content="ForTerra - Gestione terreni agricoli, lavori, trattamenti e raccolti offline-first per vigneti e uliveti" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>ForTerra — Gestionale Agricolo Offline-First (Vigna, Olivo, Frutteto)</title>
+    <meta
+      name="description"
+      content="ForTerra è la PWA open source (GNU AGPLv3) offline-first per gestire vigneti, uliveti, frutteti, agrumeti e lavorazioni conto terzi: CAD squadro, base dati materiali, quaderno di campagna PAN e bilanci sul tuo dispositivo."
+    />
+    <meta name="theme-color" content="#244235" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <title>ForTerra — Vigna & Uliveto</title>
+    <meta name="apple-mobile-web-app-title" content="ForTerra" />
+
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="it_IT" />
+    <meta property="og:title" content="ForTerra — Gestionale Agricolo Offline-First & CAD Impianti" />
+    <meta
+      property="og:description"
+      content="App agronomica offline-first (IndexedDB) sotto licenza GNU AGPLv3: progettazione impianti multi-coltura, catalogo materiali modificabile, quaderno PAN e rendiconti."
+    />
+    <meta property="og:image" content="/og-image.svg" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="ForTerra — Gestionale Agricolo Offline-First" />
+    <meta
+      name="twitter:description"
+      content="Gestione appezzamenti, CAD impianti multi-coltura, base dati materiali, trattamenti PAN e conto terzi 100% locale."
+    />
+    <meta name="twitter:image" content="/og-image.svg" />
   </head>
-  <body class="bg-stone-100 min-h-screen text-stone-900">
+  <body class="bg-[#F7F6F2] min-h-screen text-stone-900">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

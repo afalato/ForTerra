@@ -53,6 +53,20 @@ const VOCI_RAW: VocePrezziarioRaw[] = [
   { coltura: 'uliveto', attivita: 'raccolta_olive', strumento: 'abbacchiatore', modalitaCalcolo: 'per_persona', importoGg: 135, importoMezza: 80 },
   { coltura: 'uliveto', attivita: 'raccolta_olive', strumento: 'carro_raccolta', modalitaCalcolo: 'per_cantiere', importoGg: 220, importoMezza: 130 },
 
+  // ==================== FRUTTETO / AGRUMETO / GUSCIO ====================
+  { coltura: 'frutteto', attivita: 'potatura_frutteto', strumento: 'manuale', modalitaCalcolo: 'per_persona', importoGg: 115, importoMezza: 70 },
+  { coltura: 'frutteto', attivita: 'potatura_frutteto', strumento: 'cesoie_elettriche', modalitaCalcolo: 'per_persona', importoGg: 135, importoMezza: 80 },
+  { coltura: 'frutteto', attivita: 'diradamento_frutti', strumento: 'manuale', modalitaCalcolo: 'per_persona', importoGg: 105, importoMezza: 65 },
+  { coltura: 'frutteto', attivita: 'raccolta_frutta', strumento: 'manuale', modalitaCalcolo: 'per_persona', importoGg: 105, importoMezza: 65 },
+  { coltura: 'frutteto', attivita: 'gestione_reti_antigrandine', strumento: 'manuale', modalitaCalcolo: 'per_persona', importoGg: 120, importoMezza: 70 },
+  { coltura: 'frutteto', attivita: 'trattamento_fitosanitario', strumento: 'atomizzatore', modalitaCalcolo: 'per_ettaro', importoGg: 185, importoHa: 60, minimoUscita: 100 },
+  { coltura: 'frutteto', attivita: 'trinciatura', strumento: 'trincia', modalitaCalcolo: 'per_ettaro', importoGg: 140, importoHa: 75, minimoUscita: 90 },
+  { coltura: 'agrumeto', attivita: 'potatura_frutteto', strumento: 'cesoie_elettriche', modalitaCalcolo: 'per_persona', importoGg: 135, importoMezza: 80 },
+  { coltura: 'agrumeto', attivita: 'raccolta_frutta', strumento: 'manuale', modalitaCalcolo: 'per_persona', importoGg: 105, importoMezza: 65 },
+  { coltura: 'agrumeto', attivita: 'trattamento_fitosanitario', strumento: 'atomizzatore', modalitaCalcolo: 'per_ettaro', importoGg: 190, importoHa: 65, minimoUscita: 100 },
+  { coltura: 'frutta_guscio', attivita: 'potatura_frutteto', strumento: 'motosega', modalitaCalcolo: 'per_persona', importoGg: 140, importoMezza: 85 },
+  { coltura: 'frutta_guscio', attivita: 'trinciatura', strumento: 'trincia', modalitaCalcolo: 'per_ettaro', importoGg: 140, importoHa: 75, minimoUscita: 90 },
+
   // ==================== GENERALE / TRASVERSALE (*) ====================
   { coltura: '*', attivita: 'decespugliamento', strumento: 'decespugliatore', modalitaCalcolo: 'per_persona', importoGg: 110, importoMezza: 65 },
   { coltura: '*', attivita: 'manutenzione_verde', strumento: 'manuale', modalitaCalcolo: 'per_persona', importoGg: 95, importoMezza: 60 },
@@ -75,7 +89,7 @@ export const SEED_PREZZIARIO: VocePrezziario[] = VOCI_RAW.map((r) => {
     minimoUscitaEuro: r.minimoUscita ?? 0,
     validaDal: '2025-01-01',
     validaAl: null,
-    versioneSeed: 1,
+    versioneSeed: 2,
     isSistema: true,
     modificataDallUtente: false,
   };

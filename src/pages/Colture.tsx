@@ -5,7 +5,6 @@ import {
   FileDown,
   Calendar,
   Check,
-  X,
   Plus,
   Download,
   Trash2,
@@ -20,6 +19,7 @@ import {
   salvaTrattamentoCompleto,
   salvaLottoMagazzino,
   softDeleteLottoMagazzino,
+  softDeleteRaccolto,
   getOrCreateCampagna,
   salvaCicloTrattamento,
   eliminaCicloTrattamento,
@@ -27,6 +27,7 @@ import {
 import {
   Trattamento,
   LottoMagazzino,
+  Raccolto,
   Terreno,
   Prodotto,
   Avversita,
@@ -34,17 +35,17 @@ import {
   PassoCiclo,
 } from '../domain/types';
 import { generaId } from '../utils/id';
+import { EMPTY_ARRAY } from '../utils/empty';
 import { espandiCicloTrattamento } from '../domain/trattamenti';
-import { verificaTempoDiCarenza } from '../domain/sicurezzaAgronomica';
 import { brixToBabo } from '../domain/raccolti';
-import { generaPdfQuadernoCampagna, VoceQuadernoCampagnaPdf } from '../export/pdf';
+import type { VoceQuadernoCampagnaPdf } from '../export/pdf';
 import { esportaCsvQuadernoCampagna } from '../export/csv';
 import { esportaIcsTrattamento } from '../notifications/calendario';
 import { SegmentedTabs } from '../components/SegmentedTabs';
 import { Badge } from '../components/Badge';
 import { Modal } from '../components/Modal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { useToast } from '../components/Toast';
+import { useToast } from '../components/toastContext';
 
 type SottoSchedaColture = 'difesa' | 'vendemmia_frantoio';
 
@@ -54,12 +55,13 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
 
   useEffect(() => {
     if (schedaIniziale) {
-      setSchedaAttiva(schedaIniziale);
+      queueMicrotask(() => setSchedaAttiva(schedaIniziale));
     }
   }, [schedaIniziale]);
 
   // Dialogo eliminazione lotto magazzino
   const [lottoDaEliminare, setLottoDaEliminare] = useState<LottoMagazzino | null>(null);
+  const [raccoltoDaEliminare, setRaccoltoDaEliminare] = useState<Raccolto | null>(null);
 
   const handleConfermaEliminaLotto = async () => {
     if (!lottoDaEliminare) return;
@@ -68,25 +70,40 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
     mostraToast({ messaggio: 'Lotto rimosso dal magazzino', tipo: 'info' });
   };
 
+  const handleConfermaEliminaRaccolto = async () => {
+    if (!raccoltoDaEliminare) return;
+    await softDeleteRaccolto(raccoltoDaEliminare.id);
+    setRaccoltoDaEliminare(null);
+    mostraToast({ messaggio: 'Registrazione raccolta rimossa', tipo: 'info' });
+  };
+
   // Dati Dexie
-  const terreni = useLiveQuery(() => db.terreni.filter((t) => !t.deletedAt).toArray(), []) || [];
-  const campagne = useLiveQuery(() => db.campagne.filter((c) => !c.deletedAt).toArray(), []) || [];
-  const trattamenti = useLiveQuery(() => db.trattamenti.filter((t) => !t.deletedAt).toArray(), []) || [];
-  const prodotti = useLiveQuery(() => db.prodotti.toArray(), []) || [];
-  const avversita = useLiveQuery(() => db.avversita.toArray(), []) || [];
-  const cicli = useLiveQuery(() => db.cicliTrattamento.toArray(), []) || [];
-  const magazzino = useLiveQuery(() => db.magazzino.filter((m) => !m.deletedAt).toArray(), []) || [];
-  const persone = useLiveQuery(() => db.persone.filter((p) => !p.deletedAt).toArray(), []) || [];
-  const raccolti = useLiveQuery(() => db.raccolti.filter((r) => !r.deletedAt).toArray(), []) || [];
-  const aziendaNome = useLiveQuery(async () => (await db.impostazioni.get('nomeAzienda'))?.valore, []) || 'ForTerra';
-  const pIvaAzienda = useLiveQuery(async () => (await db.impostazioni.get('codiceFiscalePIva'))?.valore, []) || '';
+  const terreni = useLiveQuery(() => db.terreni.filter((t) => !t.deletedAt).toArray(), []) ?? EMPTY_ARRAY;
+  const coltureList = useLiveQuery(() => db.colture.toArray(), []) ?? EMPTY_ARRAY;
+  const trattamenti = useLiveQuery(() => db.trattamenti.filter((t) => !t.deletedAt).toArray(), []) ?? EMPTY_ARRAY;
+  const prodotti = useLiveQuery(() => db.prodotti.toArray(), []) ?? EMPTY_ARRAY;
+  const prodottiAttivi = useMemo(() => prodotti.filter((p) => !p.revocatoUE), [prodotti]);
+  const avversita = useLiveQuery(() => db.avversita.toArray(), []) ?? EMPTY_ARRAY;
+  const cicli = useLiveQuery(() => db.cicliTrattamento.toArray(), []) ?? EMPTY_ARRAY;
+  const magazzino = useLiveQuery(() => db.magazzino.filter((m) => !m.deletedAt).toArray(), []) ?? EMPTY_ARRAY;
+  const persone = useLiveQuery(() => db.persone.filter((p) => !p.deletedAt).toArray(), []) ?? EMPTY_ARRAY;
+  const raccolti = useLiveQuery(() => db.raccolti.filter((r) => !r.deletedAt).toArray(), []) ?? EMPTY_ARRAY;
+  const impostazioni = useLiveQuery(() => db.impostazioni.toArray(), []) ?? EMPTY_ARRAY;
+
+  const impMap = useMemo(() => new Map(impostazioni.map((i) => [i.chiave, i.valore])), [impostazioni]);
+  const aziendaNome = impMap.get('nomeAzienda') || 'ForTerra';
+  const pIvaAzienda = impMap.get('codiceFiscalePIva') || impMap.get('pIvaAzienda') || '';
+  const indirizzoAzienda = impMap.get('indirizzoAzienda') || '';
+  const patentinoFitoAzienda = impMap.get('patentinoFitoAzienda') || '';
 
   const terreniMap = useMemo(() => new Map<string, Terreno>(terreni.map((t) => [t.id, t])), [terreni]);
   const prodottiMap = useMemo(() => new Map<string, Prodotto>(prodotti.map((p) => [p.id, p])), [prodotti]);
   const avversitaMap = useMemo(() => new Map<string, Avversita>(avversita.map((a) => [a.id, a])), [avversita]);
   const personeMap = useMemo(() => new Map(persone.map((p) => [p.id, p])), [persone]);
+  const coltureMap = useMemo(() => new Map(coltureList.map((c) => [c.id, c])), [coltureList]);
 
-  const oggiStr = format(new Date(), 'yyyy-MM-dd');
+  const [oggiDate] = useState(() => new Date());
+  const oggiStr = format(oggiDate, 'yyyy-MM-dd');
 
   // ================= VISTA 1: DIFESA E QUADERNO =================
   const [filtroTerrenoTrat, setFiltroTerrenoTrat] = useState<string>('tutti');
@@ -124,11 +141,11 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
   };
 
   // Esportazioni PDF e CSV del registro trattamenti
-  const [annoQuaderno, setAnnoQuaderno] = useState<number>(new Date().getFullYear());
+  const [annoQuaderno, setAnnoQuaderno] = useState<number>(() => oggiDate.getFullYear());
 
   const anniDisponibiliTrat = useMemo(() => {
     const s = new Set<number>();
-    s.add(new Date().getFullYear());
+    s.add(oggiDate.getFullYear());
     for (const t of trattamenti) {
       if (t.dataFatto) {
         const y = parseInt(t.dataFatto.slice(0, 4), 10);
@@ -136,7 +153,7 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
       }
     }
     return Array.from(s).sort((a, b) => b - a);
-  }, [trattamenti]);
+  }, [trattamenti, oggiDate]);
 
   const handleEsportaPdf = async () => {
     const anno = annoQuaderno;
@@ -155,11 +172,14 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
         .filter(Boolean)
         .join(', ');
       const op = t.operatorePersonaId ? personeMap.get(t.operatorePersonaId) : null;
+      const carenzaGg =
+        (terr?.colturaId ? prod?.carenzaPerColtura?.[terr.colturaId] : undefined) ??
+        prod?.tempoCarenzaGiorni ??
+        0;
 
       return {
         data: t.dataFatto,
         appezzamento: terr?.nome || 'Appezzamento',
-        coltura: terr?.colturaId || 'Vite/Olivo',
         superficieTrattataHa: t.superficieTrattataHa || terr?.superficieHa || 1,
         prodottoCommerciale: prod?.nome || t.prodottoLibero || 'Prodotto fitosanitario',
         principioAttivo: prod?.principioAttivo || 'Non specificato',
@@ -167,18 +187,21 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
         doseDistribuita: t.dose || `${t.doseValore || ''} ${t.doseUnita || ''}`,
         quantitaTotaleKgL: `${t.quantitaTotaleProdotto || '-'} ${t.unitaTotaleProdotto || 'kg'}`,
         avversitaTarget: avvNomi || 'Difesa preventiva',
-        tempoCarenzaGiorni: prod?.tempoCarenzaGiorni || 0,
-        operatore: op ? `${op.nome}` : 'Titolare azienda'
+        tempoCarenzaGiorni: carenzaGg,
+        operatore: op ? `${op.nome}` : 'Titolare azienda',
       };
     });
 
-    await generaPdfQuadernoCampagna({
+    const { generaPdfQuadernoCampagna } = await import('../export/pdf');
+    generaPdfQuadernoCampagna({
       azienda: {
         nome: aziendaNome,
         pIva: pIvaAzienda,
+        indirizzo: indirizzoAzienda || undefined,
+        patentinoFito: patentinoFitoAzienda || undefined,
       },
       anno,
-      trattamenti: voci
+      trattamenti: voci,
     });
 
     mostraToast({ messaggio: `Registro PDF PAN ${anno} generato con successo`, tipo: 'success' });
@@ -201,6 +224,10 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
         .filter(Boolean)
         .join(', ');
       const op = t.operatorePersonaId ? personeMap.get(t.operatorePersonaId) : null;
+      const carenzaGg =
+        (terr?.colturaId ? prod?.carenzaPerColtura?.[terr.colturaId] : undefined) ??
+        prod?.tempoCarenzaGiorni ??
+        0;
 
       return {
         data: t.dataFatto,
@@ -212,8 +239,8 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
         doseDistribuita: t.dose || `${t.doseValore || ''} ${t.doseUnita || ''}`,
         quantitaTotaleKgL: `${t.quantitaTotaleProdotto || '-'} ${t.unitaTotaleProdotto || 'kg'}`,
         avversitaTarget: avvNomi || 'Difesa preventiva',
-        tempoCarenzaGiorni: prod?.tempoCarenzaGiorni || 0,
-        operatore: op ? `${op.nome}` : 'Titolare'
+        tempoCarenzaGiorni: carenzaGg,
+        operatore: op ? `${op.nome}` : 'Titolare',
       };
     });
 
@@ -237,7 +264,7 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
 
     try {
       setSalvandoCiclo(true);
-      const anno = parseInt(dataPartenzaCiclo.split('-')[0]) || new Date().getFullYear();
+      const anno = parseInt(dataPartenzaCiclo.split('-')[0], 10) || oggiDate.getFullYear();
       const camp = await getOrCreateCampagna(terrenoCicloId, anno);
       const passiTrat = espandiCicloTrattamento(c, terrenoCicloId, camp.id, dataPartenzaCiclo);
 
@@ -265,6 +292,7 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
 
   // Modale e gestione Nuovo / Modifica Ciclo Personalizzato
   const [modalNuovoCicloAperto, setModalNuovoCicloAperto] = useState(false);
+  const [isModificaCiclo, setIsModificaCiclo] = useState(false);
   const [salvandoCicloCustom, setSalvandoCicloCustom] = useState(false);
   const [cicloDaEliminareId, setCicloDaEliminareId] = useState<string | null>(null);
   const [cicloInModifica, setCicloInModifica] = useState<Partial<CicloTrattamento>>({
@@ -274,14 +302,15 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
   });
 
   const apriNuovoCiclo = () => {
+    setIsModificaCiclo(false);
     setCicloInModifica({
       id: generaId('ciclo'),
       nome: '',
-      colturaSeedId: 'vigneto',
+      colturaSeedId: coltureList[0]?.id || 'vigneto',
       passi: [
         {
           giorno: 0,
-          prodottoSeedId: prodotti[0]?.id || '',
+          prodottoSeedId: prodottiAttivi[0]?.id || prodotti[0]?.id || '',
           avversitaSeedId: avversita[0]?.id || '',
           doseConsigliata: '',
         },
@@ -293,6 +322,7 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
   };
 
   const apriModificaCiclo = (c: CicloTrattamento) => {
+    setIsModificaCiclo(!c.isSistema);
     setCicloInModifica({
       ...c,
       id: c.isSistema ? generaId('ciclo') : c.id,
@@ -314,7 +344,7 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
           ...passi,
           {
             giorno: ultimoGiorno + 10,
-            prodottoSeedId: prodotti[0]?.id || '',
+            prodottoSeedId: prodottiAttivi[0]?.id || prodotti[0]?.id || '',
             avversitaSeedId: avversita[0]?.id || '',
             doseConsigliata: '',
           },
@@ -388,9 +418,12 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
   const [modalMagazzinoAperto, setModalMagazzinoAperto] = useState(false);
   const [salvandoLotto, setSalvandoLotto] = useState(false);
   const [lottoProdottoId, setLottoProdottoId] = useState<string>('');
+  const [lottoNomeCommerciale, setLottoNomeCommerciale] = useState<string>('');
   const [lottoGiacenza, setLottoGiacenza] = useState<number>(5);
   const [lottoUnita, setLottoUnita] = useState<'kg' | 'L'>('kg');
   const [lottoCodice, setLottoCodice] = useState<string>('');
+  const [lottoDataAcquisto, setLottoDataAcquisto] = useState<string>(oggiStr);
+  const [lottoPrezzoTotale, setLottoPrezzoTotale] = useState<string>('');
 
   const handleSalvaLotto = async () => {
     if (!lottoProdottoId || lottoGiacenza <= 0) {
@@ -398,20 +431,29 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
       return;
     }
 
+    const prezzoParsed = lottoPrezzoTotale.trim()
+      ? parseFloat(lottoPrezzoTotale.replace(',', '.'))
+      : undefined;
+
     try {
       setSalvandoLotto(true);
       await salvaLottoMagazzino({
         id: generaId('lotto'),
         prodottoId: lottoProdottoId,
+        nomeCommerciale: lottoNomeCommerciale.trim() || undefined,
         quantitaIniziale: lottoGiacenza,
         quantitaResidua: lottoGiacenza,
         unita: lottoUnita,
-        numeroLotto: lottoCodice || undefined,
-        dataAcquisto: oggiStr,
-        deletedAt: null
+        numeroLotto: lottoCodice.trim() || undefined,
+        dataAcquisto: lottoDataAcquisto || oggiStr,
+        prezzoTotaleEuro: prezzoParsed !== undefined && !isNaN(prezzoParsed) && prezzoParsed >= 0 ? Number(prezzoParsed.toFixed(2)) : undefined,
+        deletedAt: null,
       });
 
       setModalMagazzinoAperto(false);
+      setLottoNomeCommerciale('');
+      setLottoCodice('');
+      setLottoPrezzoTotale('');
       mostraToast({ messaggio: 'Nuovo lotto fitofarmaco caricato in magazzino', tipo: 'success' });
     } catch (err) {
       console.error(err);
@@ -635,7 +677,7 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
                               </button>
                               <button
                                 type="button"
-                                onClick={() => esportaIcsTrattamento(trat, prod?.nome || 'Trattamento', terr?.nome || 'Campo')}
+                                onClick={() => esportaIcsTrattamento(trat, terr?.nome || 'Campo', prod?.nome || trat.prodottoLibero || 'Trattamento')}
                                 className="h-8.5 px-2.5 rounded-lg border border-stone-300 hover:bg-stone-50 text-stone-700 text-xs font-medium flex items-center gap-1 cursor-pointer"
                                 title="Aggiungi a Google Calendar / Apple Calendar"
                               >
@@ -781,7 +823,11 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
                 <button
                   type="button"
                   onClick={() => {
-                    setLottoProdottoId(prodotti[0]?.id || '');
+                    setLottoProdottoId(prodottiAttivi[0]?.id || prodotti[0]?.id || '');
+                    setLottoNomeCommerciale('');
+                    setLottoCodice('');
+                    setLottoDataAcquisto(oggiStr);
+                    setLottoPrezzoTotale('');
                     setModalMagazzinoAperto(true);
                   }}
                   className="h-9 px-3 rounded-lg bg-[#1E3F30] hover:bg-[#142A20] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs"
@@ -799,18 +845,27 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
                 ) : (
                   magazzino.map((m) => {
                     const prod = prodottiMap.get(m.prodottoId);
-                    const perc = Math.round((m.quantitaResidua / m.quantitaIniziale) * 100);
+                    const perc =
+                      m.quantitaIniziale > 0
+                        ? Math.round((m.quantitaResidua / m.quantitaIniziale) * 100)
+                        : 0;
                     const quasiEsaurito = m.quantitaResidua <= (m.quantitaIniziale * 0.2);
 
                     return (
                       <div key={m.id} className="p-3.5 sm:p-4 flex items-center justify-between gap-3 text-xs sm:text-sm hover:bg-stone-50 transition-colors">
                         <div className="space-y-1">
                           <div className="font-bold text-stone-900 text-sm sm:text-base">
-                            {prod?.nome || 'Fitofarmaco'}
+                            {m.nomeCommerciale || prod?.nome || 'Fitofarmaco'}
+                            {m.nomeCommerciale && prod?.nome && (
+                              <span className="text-xs font-normal text-stone-500 ml-1.5">({prod.nome})</span>
+                            )}
                             {m.numeroLotto && <span className="text-xs font-normal text-stone-500 ml-2">Lotto: {m.numeroLotto}</span>}
                           </div>
                           <div className="text-xs text-stone-600 flex flex-wrap gap-x-3 gap-y-0.5">
-                            <span>Caricato: {m.dataAcquisto}</span>
+                            <span>Acquisto: {m.dataAcquisto}</span>
+                            {m.prezzoTotaleEuro !== undefined && (
+                              <span>Spesa lotto: <strong>€ {m.prezzoTotaleEuro.toLocaleString('it-IT', { minimumFractionDigits: 2 })}</strong></span>
+                            )}
                           </div>
                         </div>
 
@@ -841,19 +896,19 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
         </div>
       )}
 
-      {/* ================= VISTA 2: RACCOLTI E FRANTOIO (SOLO °BABO) ================= */}
+      {/* ================= VISTA 2: RACCOLTI E FRANTOIO ================= */}
       {schedaAttiva === 'vendemmia_frantoio' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-base font-bold text-stone-900">Storico Raccolti & Conferimenti</h2>
-              <p className="text-xs text-stone-600">Registrazioni di uva da vino (°Babo) e olive con resa frantoio</p>
+              <h2 className="text-base font-bold text-stone-900">Storico Raccolti &amp; Conferimenti</h2>
+              <p className="text-xs text-stone-600">Registrazioni di uva da vino (°Babo), olive con resa frantoio, frutta, agrumi e colture a guscio</p>
             </div>
           </div>
 
           <div className="bg-white rounded-xl border border-[#D6D3C9] p-4 shadow-2xs space-y-3">
             <div className="text-xs font-semibold text-stone-600 uppercase tracking-wider">
-              Produzioni registrate e rese
+              Produzioni registrate e rese ({raccolti.length})
             </div>
 
             <div className="divide-y divide-stone-100 border border-stone-200 rounded-lg overflow-hidden">
@@ -868,31 +923,59 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
 
                   return (
                     <div key={r.id} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs sm:text-sm hover:bg-stone-50 transition-colors">
-                      <div className="space-y-0.5">
+                      <div className="space-y-0.5 min-w-0">
                         <div className="font-bold text-stone-900">
                           {terr?.nome || 'Appezzamento'} · {r.anno}
+                          {terr && (
+                            <span className="ml-2 text-xs font-normal text-stone-500">
+                              ({coltureMap.get(terr.colturaId)?.nome || terr.colturaId})
+                            </span>
+                          )}
                         </div>
-                        <div className="text-xs text-stone-600">
-                          Data: {r.dataInizio} · Destinazione: {r.destinazione}
-                          {r.cantinaNome && ` · Cantina: ${r.cantinaNome}`}
-                          {r.frantoioNome && ` · Frantoio: ${r.frantoioNome}`}
+                        <div className="text-xs text-stone-600 flex flex-wrap gap-x-2 gap-y-0.5">
+                          <span>Data: {r.dataInizio} · Destinazione: {r.destinazione}</span>
+                          {r.cantinaNome && <span>· Cantina: {r.cantinaNome}</span>}
+                          {r.frantoioNome && <span>· Frantoio: {r.frantoioNome}</span>}
+                          {r.calibroFrutta && <span>· Calibro: {r.calibroFrutta}</span>}
+                          {r.numeroCasseBins && <span>· {r.numeroCasseBins} casse/bins</span>}
+                          {r.cellaFrigoDestinazione && <span>· Stoccaggio: {r.cellaFrigoDestinazione}</span>}
                         </div>
+                        {r.note && (
+                          <div className="text-[11px] italic text-stone-500 truncate">"{r.note}"</div>
+                        )}
                       </div>
 
-                      <div className="text-right shrink-0">
-                        <div className="font-bold text-stone-900 tabular-nums">
-                          {r.quantita} {r.unita}
+                      <div className="flex items-center justify-end gap-3 shrink-0">
+                        <div className="text-right">
+                          <div className="font-bold text-stone-900 tabular-nums">
+                            {r.quantita} {r.unita}
+                          </div>
+                          {r.prezzoUnitario !== null && r.prezzoUnitario > 0 && (
+                            <div className="text-[11px] text-stone-500 tabular-nums">
+                              @ € {r.prezzoUnitario}/{r.unita}
+                            </div>
+                          )}
+                          {r.litriOlioOttenuti && (
+                            <div className="text-xs font-semibold text-[#1E3F30] tabular-nums">
+                              {r.litriOlioOttenuti} L olio (Resa: {r.resa}%)
+                            </div>
+                          )}
+                          {babo !== null && (
+                            <div className="text-xs font-bold text-[#881337] tabular-nums">
+                              {babo} °Babo
+                            </div>
+                          )}
                         </div>
-                        {r.litriOlioOttenuti && (
-                          <div className="text-xs font-semibold text-[#1E3F30] tabular-nums">
-                            {r.litriOlioOttenuti} L olio (Resa: {r.resa}%)
-                          </div>
-                        )}
-                        {babo !== null && (
-                          <div className="text-xs font-bold text-[#881337] tabular-nums">
-                            {babo} °Babo
-                          </div>
-                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setRaccoltoDaEliminare(r)}
+                          className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                          title="Elimina raccolta"
+                          aria-label="Elimina raccolta"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
                     </div>
                   );
@@ -930,7 +1013,7 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
               className="w-full h-11 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg font-semibold"
             >
               {terreni.map((t) => (
-                <option key={t.id} value={t.id}>{t.nome} ({t.colturaId})</option>
+                <option key={t.id} value={t.id}>{t.nome} ({coltureMap.get(t.colturaId)?.nome || t.colturaId})</option>
               ))}
             </select>
           </div>
@@ -975,18 +1058,29 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
       >
         <div className="space-y-4">
           <div>
-            <label className="text-xs font-semibold text-stone-700 block mb-1">Fitofarmaco / Prodotto *</label>
+            <label className="text-xs font-semibold text-stone-700 block mb-1">Principio attivo / Voce catalogo *</label>
             <select
               value={lottoProdottoId}
               onChange={(e) => setLottoProdottoId(e.target.value)}
               className="w-full h-11 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg font-semibold"
             >
-              {prodotti.map((p) => (
+              {prodottiAttivi.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.nome} ({p.principioAttivo || 'Senza p.a.'})
                 </option>
               ))}
             </select>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-stone-700 block mb-1">Nome commerciale confezione (etichetta)</label>
+            <input
+              type="text"
+              placeholder="es. Cuproxat SDI / Zolfo Bagnavel (opzionale)"
+              value={lottoNomeCommerciale}
+              onChange={(e) => setLottoNomeCommerciale(e.target.value)}
+              className="w-full h-11 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -1014,15 +1108,37 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
             </div>
           </div>
 
-          <div>
-            <label className="text-xs font-semibold text-stone-700 block mb-1">Numero di lotto</label>
-            <input
-              type="text"
-              placeholder="es. LOT-2026-A1"
-              value={lottoCodice}
-              onChange={(e) => setLottoCodice(e.target.value)}
-              className="w-full h-11 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="text-xs font-semibold text-stone-700 block mb-1">Numero di lotto</label>
+              <input
+                type="text"
+                placeholder="es. LOT-2026-A1"
+                value={lottoCodice}
+                onChange={(e) => setLottoCodice(e.target.value)}
+                className="w-full h-11 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-stone-700 block mb-1">Data acquisto</label>
+              <input
+                type="date"
+                value={lottoDataAcquisto}
+                onChange={(e) => setLottoDataAcquisto(e.target.value)}
+                className="w-full h-11 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-stone-700 block mb-1">Spesa totale (€)</label>
+              <input
+                type="text"
+                inputMode="decimal"
+                placeholder="es. 85.00"
+                value={lottoPrezzoTotale}
+                onChange={(e) => setLottoPrezzoTotale(e.target.value)}
+                className="w-full h-11 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg tabular-nums"
+              />
+            </div>
           </div>
 
           <div className="flex justify-end gap-2 pt-3 border-t border-stone-200">
@@ -1064,9 +1180,20 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
         onConfirm={handleConfermaEliminaLotto}
         titolo="Elimina lotto da magazzino"
         messaggio={`Confermi di voler rimuovere il lotto di ${
-          lottoDaEliminare ? (prodottiMap.get(lottoDaEliminare.prodottoId)?.nome || lottoDaEliminare.nomeCommerciale || 'questo prodotto') : 'prodotto'
+          lottoDaEliminare ? (lottoDaEliminare.nomeCommerciale || prodottiMap.get(lottoDaEliminare.prodottoId)?.nome || 'questo prodotto') : 'prodotto'
         } (${lottoDaEliminare?.quantitaResidua} ${lottoDaEliminare?.unita} residui)?`}
         testoConferma="Elimina lotto"
+        variante="danger"
+      />
+
+      {/* Dialogo conferma eliminazione raccolto */}
+      <ConfirmDialog
+        isOpen={raccoltoDaEliminare !== null}
+        onClose={() => setRaccoltoDaEliminare(null)}
+        onConfirm={handleConfermaEliminaRaccolto}
+        titolo="Elimina registrazione raccolta"
+        messaggio={`Vuoi rimuovere la registrazione raccolta del ${raccoltoDaEliminare?.dataInizio} (${raccoltoDaEliminare?.quantita} ${raccoltoDaEliminare?.unita})?`}
+        testoConferma="Elimina raccolta"
         variante="danger"
       />
 
@@ -1074,7 +1201,7 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
       <Modal
         isOpen={modalNuovoCicloAperto}
         onClose={() => setModalNuovoCicloAperto(false)}
-        title={cicloInModifica.id && !cicloInModifica.id.startsWith('ciclo_') ? 'Modifica strategia di difesa' : 'Nuovo ciclo di difesa personalizzato'}
+        title={isModificaCiclo ? 'Modifica strategia di difesa' : 'Nuovo ciclo di difesa personalizzato'}
         maxWidth="xl"
       >
         <div className="space-y-4">
@@ -1096,10 +1223,11 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
                 onChange={(e) => setCicloInModifica((prev) => ({ ...prev, colturaSeedId: e.target.value }))}
                 className="w-full h-11 px-3 text-sm bg-stone-50 border border-stone-300 rounded-lg"
               >
-                <option value="vigneto">Vigneto (Vite da vino)</option>
-                <option value="uliveto">Uliveto (Olivo da olio)</option>
-                <option value="frutteto">Frutteto</option>
-                <option value="seminativo">Seminativo</option>
+                {coltureList.map((colt) => (
+                  <option key={colt.id} value={colt.id}>
+                    {colt.nome}
+                  </option>
+                ))}
                 <option value="generale">Generale / Tutte</option>
               </select>
             </div>
@@ -1153,7 +1281,7 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
                             type="number"
                             min="0"
                             value={p.giorno}
-                            onChange={(e) => handleAggiornaPasso(idx, 'giorno', parseInt(e.target.value) || 0)}
+                            onChange={(e) => handleAggiornaPasso(idx, 'giorno', parseInt(e.target.value, 10) || 0)}
                             className="w-full h-9 px-2 text-xs bg-stone-50 border border-stone-300 rounded tabular-nums font-bold"
                           />
                         </div>
@@ -1166,11 +1294,13 @@ export const Colture: React.FC<{ schedaIniziale?: SottoSchedaColture }> = ({ sch
                           onChange={(e) => handleAggiornaPasso(idx, 'prodottoSeedId', e.target.value)}
                           className="w-full h-9 px-2 text-xs bg-stone-50 border border-stone-300 rounded font-semibold truncate"
                         >
-                          {prodotti.map((pr) => (
-                            <option key={pr.id} value={pr.id}>
-                              {pr.nome} {pr.principioAttivo ? `(${pr.principioAttivo})` : ''}
-                            </option>
-                          ))}
+                          {prodotti
+                            .filter((pr) => !pr.revocatoUE || pr.id === p.prodottoSeedId)
+                            .map((pr) => (
+                              <option key={pr.id} value={pr.id}>
+                                {pr.nome} {pr.principioAttivo ? `(${pr.principioAttivo})` : ''}{pr.revocatoUE ? ' [REVOCATO UE]' : ''}
+                              </option>
+                            ))}
                         </select>
                       </div>
 
